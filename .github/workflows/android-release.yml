@@ -109,10 +109,10 @@ jobs:
       - name: Rename Release APK
         run: |
           if [ -f app/build/outputs/apk/release/app-release-signed.apk ]; then
-            cp app/build/outputs/apk/release/app-release-signed.apk "apk-release-v${{ steps.bump.outputs.version_name }}.apk"
+            cp app/build/outputs/apk/release/app-release-signed.apk "apk-release.apk"
             echo "Release APK signed and ready to install."
           else
-            cp app/build/outputs/apk/release/app-release-unsigned.apk "apk-release-v${{ steps.bump.outputs.version_name }}.apk"
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "apk-release.apk"
             echo "::warning::No signing secrets configured, release APK is unsigned and cannot be installed."
           fi
           ls -lh *.apk app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk
@@ -136,7 +136,7 @@ jobs:
         with:
           name: apk-release-v${{ steps.bump.outputs.version_name }}
           path: |
-            apk-release-v*.apk
+            apk-release.apk
             app/build/outputs/apk/debug/*.apk
 
       - name: Create GitHub Release
@@ -146,5 +146,5 @@ jobs:
           name: v${{ steps.bump.outputs.version_name }}
           generate_release_notes: true
           files: |
-            apk-release-v*.apk
+            apk-release.apk
             app/build/outputs/apk/debug/*.apk
