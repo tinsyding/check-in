@@ -248,6 +248,7 @@ fun HistoryScreen(
                                 OutlinedButton(
                                     onClick = { onRestoreRecord(record) },
                                     modifier = Modifier.height(Sizes.CompactControlHeight),
+                                    shape = RoundedCornerShape(Radii.Control),
                                     contentPadding = PaddingValues(horizontal = Spacing.Md),
                                     border = BorderStroke(1.dp, Hairline)
                                 ) {
@@ -277,6 +278,7 @@ fun HistoryScreen(
                                         }
                                     },
                                     modifier = Modifier.height(Sizes.CompactControlHeight),
+                                    shape = RoundedCornerShape(Radii.Control),
                                     contentPadding = PaddingValues(horizontal = Spacing.Md)
                                 ) {
                                     Icon(

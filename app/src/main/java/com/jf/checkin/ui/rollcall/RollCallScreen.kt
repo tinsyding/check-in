@@ -2171,10 +2171,10 @@ private fun TmsMissingCourseCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = if (course.isPartialCourse) InkSecondary else StatusLateInk
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(Spacing.Sm))
                 Text(
                     text = course.date,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = InkTertiary
                 )
             }
@@ -2656,6 +2656,8 @@ private fun TabletLandscapeLayout(
                 OutlinedButton(
                     onClick = onShowAddStudentDialog,
                     modifier = Modifier.height(Sizes.CompactControlHeight),
+                    shape = RoundedCornerShape(Radii.Control),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Hairline),
                     contentPadding = PaddingValues(horizontal = Spacing.Md)
                 ) {
                     Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2666,6 +2668,7 @@ private fun TabletLandscapeLayout(
                 FilledTonalButton(
                     onClick = onToggleAllPresent,
                     modifier = Modifier.height(Sizes.CompactControlHeight),
+                    shape = RoundedCornerShape(Radii.Control),
                     contentPadding = PaddingValues(horizontal = Spacing.Md)
                 ) {
                     Icon(
@@ -2681,6 +2684,8 @@ private fun TabletLandscapeLayout(
                     onClick = onShowNameplateDialog,
                     enabled = !isExporting,
                     modifier = Modifier.height(Sizes.CompactControlHeight),
+                    shape = RoundedCornerShape(Radii.Control),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Hairline),
                     contentPadding = PaddingValues(horizontal = Spacing.Md)
                 ) {
                     Icon(Icons.Default.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2692,6 +2697,7 @@ private fun TabletLandscapeLayout(
                     onClick = onExportAndShare,
                     enabled = !isExporting,
                     modifier = Modifier.height(Sizes.CompactControlHeight),
+                    shape = RoundedCornerShape(Radii.Control),
                     contentPadding = PaddingValues(horizontal = Spacing.Md)
                 ) {
                     if (isExporting) {

@@ -134,7 +134,7 @@ internal fun HomeworkSettingsCard(prefRepository: UserPrefRepository) {
                     color = InkPrimary,
                 )
                 Text(
-                    text = "输入 135qqq 自动展开为错题文案，也可长按选中题号使用系统菜单。",
+                    text = "输入 135qqq 自动展开为错题文案，也可长按选中题号使用系统菜单",
                     style = MaterialTheme.typography.bodySmall,
                     color = InkTertiary,
                 )
@@ -193,6 +193,8 @@ internal fun HomeworkSettingsCard(prefRepository: UserPrefRepository) {
                             }
                         }
                     },
+                    shape = RoundedCornerShape(Radii.Control),
+                    border = BorderStroke(1.dp, Hairline),
                     contentPadding = PaddingValues(horizontal = Spacing.Md, vertical = Spacing.Xs),
                 ) {
                     Text(if (serviceEnabled) "已开启" else "去开启")
@@ -212,7 +214,7 @@ internal fun HomeworkSettingsCard(prefRepository: UserPrefRepository) {
                     color = InkPrimary,
                 )
                 Text(
-                    text = "关闭后仍可长按选中题号，从系统菜单转换。",
+                    text = "关闭后仍可长按选中题号，从系统菜单转换",
                     style = MaterialTheme.typography.labelSmall,
                     color = InkTertiary,
                 )
@@ -250,6 +252,8 @@ internal fun HomeworkSettingsCard(prefRepository: UserPrefRepository) {
                         Toast.makeText(context, "触发词已保存：$word", Toast.LENGTH_SHORT).show()
                     }
                 },
+                shape = RoundedCornerShape(Radii.Control),
+                border = BorderStroke(1.dp, Hairline),
             ) {
                 Text("保存")
             }
@@ -388,6 +392,8 @@ internal fun HomeworkSettingsCard(prefRepository: UserPrefRepository) {
                     clipboard.setPrimaryClip(ClipData.newPlainText("错题文案", preview))
                     Toast.makeText(context, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
                 },
+                shape = RoundedCornerShape(Radii.Control),
+                border = BorderStroke(1.dp, Hairline),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))

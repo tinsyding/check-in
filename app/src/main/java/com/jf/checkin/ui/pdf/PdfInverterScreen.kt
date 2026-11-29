@@ -39,8 +39,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -93,12 +93,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.jf.checkin.logic.pdf.CompatQuality
 import com.jf.checkin.logic.pdf.WhitenColor
@@ -116,7 +116,7 @@ import com.jf.checkin.ui.theme.PaperSunken
 import com.jf.checkin.ui.theme.PaperSurface
 import com.jf.checkin.ui.theme.Radii
 import com.jf.checkin.ui.theme.RedPen
-import com.jf.checkin.ui.theme.RedPenSoft
+import com.jf.checkin.ui.theme.Sizes
 import com.jf.checkin.ui.theme.Spacing
 import com.jf.checkin.util.ShareUtil
 import kotlinx.coroutines.Dispatchers
@@ -227,7 +227,7 @@ fun PdfInverterScreen(
                 title = {
                     Text(
                         text = "PDF 无损反色",
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium,
                         color = InkPrimary,
                     )
                 },
@@ -252,7 +252,11 @@ fun PdfInverterScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(Spacing.Xs))
-                            Text("更换文件", color = InkPrimary)
+                            Text(
+                                text = "更换文件",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = InkPrimary,
+                            )
                         }
                     }
                 },
@@ -271,7 +275,7 @@ fun PdfInverterScreen(
                                 context = context,
                                 pdfFile = ready.file,
                                 title = ready.fileName,
-                                chooserTitle = "分享反色 PDF 给...",
+                                chooserTitle = "分享反色 PDF",
                             )
                         }.onFailure {
                             Toast.makeText(context, "分享失败", Toast.LENGTH_SHORT).show()
@@ -292,10 +296,14 @@ fun PdfInverterScreen(
                         modifier = Modifier.align(Alignment.Center),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        CircularProgressIndicator(color = RedPen)
+                        CircularProgressIndicator(
+                            color = InkPrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(32.dp),
+                        )
                         Spacer(Modifier.height(Spacing.Md))
                         Text(
-                            text = "正在解析并合并文件...",
+                            text = "正在解析并合并文件",
                             style = MaterialTheme.typography.bodyMedium,
                             color = InkSecondary,
                         )
@@ -390,6 +398,7 @@ private fun PdfEmptyPickerView(
             colors = CardDefaults.cardColors(containerColor = PaperSurface),
             border = BorderStroke(1.dp, Hairline),
             shape = RoundedCornerShape(Radii.Card),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -398,34 +407,24 @@ private fun PdfEmptyPickerView(
                     .padding(horizontal = Spacing.Xl, vertical = Spacing.Xxxl),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Surface(
-                    color = RedPenSoft,
-                    shape = CircleShape,
-                    modifier = Modifier.size(64.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.PictureAsPdf,
-                            contentDescription = null,
-                            tint = RedPen,
-                            modifier = Modifier.size(32.dp),
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.Default.PictureAsPdf,
+                    contentDescription = null,
+                    tint = InkTertiary,
+                    modifier = Modifier.size(32.dp),
+                )
                 Spacer(Modifier.height(Spacing.Lg))
                 Text(
                     text = "选择 PDF 或图片文件",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
                     color = InkPrimary,
                 )
                 Spacer(Modifier.height(Spacing.Sm))
                 Text(
-                    text = "支持单个或多个 PDF、图片混合导入；默认无损矢量反色，提供智能识别暗底、去灰底漂白、页面排序与兼容打印模式。",
+                    text = "支持单个或多个 PDF、图片混合导入，默认无损矢量反色",
                     style = MaterialTheme.typography.bodySmall,
                     color = InkSecondary,
                     textAlign = TextAlign.Center,
-                    lineHeight = 20.sp,
                 )
                 Spacer(Modifier.height(Spacing.Xl))
                 Button(
@@ -435,6 +434,7 @@ private fun PdfEmptyPickerView(
                         contentColor = InkOnDark,
                     ),
                     shape = RoundedCornerShape(Radii.Control),
+                    modifier = Modifier.height(Sizes.ControlHeight),
                 ) {
                     Icon(
                         imageVector = Icons.Default.FolderOpen,
@@ -442,11 +442,11 @@ private fun PdfEmptyPickerView(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(Spacing.Sm))
-                    Text("选择 PDF / 图片")
+                    Text("选择 PDF / 图片", style = MaterialTheme.typography.labelLarge)
                 }
                 Spacer(Modifier.height(Spacing.Md))
                 Text(
-                    text = "也支持从微信、QQ 或相册直接分享 PDF 或多张图片到本页",
+                    text = "也支持从微信、QQ 或相册直接分享到本页",
                     style = MaterialTheme.typography.labelSmall,
                     color = InkTertiary,
                     textAlign = TextAlign.Center,
@@ -489,16 +489,16 @@ private fun PdfHeaderStrip(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(Spacing.Xs))
                     val summary = if (state.isAnalyzing) {
-                        "正在识别暗底页面 (${state.analyzeScanned}/${state.totalPages})..."
+                        "正在识别暗底页面 ${state.analyzeScanned} / ${state.totalPages}"
                     } else {
                         "已选 ${state.selectedPages.size} / ${state.totalPages} 页反色 · $sizeText"
                     }
                     Text(
                         text = summary,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (state.isAnalyzing) RedPen else InkSecondary,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (state.isAnalyzing) InkPrimary else InkSecondary,
                     )
                 }
 
@@ -521,15 +521,15 @@ private fun PdfHeaderStrip(
             }
 
             if (state.isAnalyzing && state.totalPages > 0) {
-                Spacer(Modifier.height(Spacing.Xs))
+                Spacer(Modifier.height(Spacing.Sm))
                 LinearProgressIndicator(
                     progress = { (state.analyzeScanned.toFloat() / state.totalPages).coerceIn(0f, 1f) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.dp)
+                        .height(4.dp)
                         .clip(RoundedCornerShape(2.dp)),
-                    color = RedPen,
-                    trackColor = PaperSunken,
+                    color = InkPrimary,
+                    trackColor = Hairline,
                 )
             }
         }
@@ -598,10 +598,11 @@ private fun PdfControlsPanel(
                                 modifier = Modifier.size(16.dp),
                             )
                         },
+                        shape = RoundedCornerShape(Radii.Control),
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = RedPenSoft,
-                            selectedLabelColor = RedPen,
-                            selectedLeadingIconColor = RedPen,
+                            selectedContainerColor = InkPrimary,
+                            selectedLabelColor = InkOnDark,
+                            selectedLeadingIconColor = InkOnDark,
                         ),
                     )
                 }
@@ -651,8 +652,9 @@ private fun PdfControlsPanel(
                     shape = RoundedCornerShape(Radii.Control),
                     border = BorderStroke(1.dp, Hairline),
                     contentPadding = PaddingValues(horizontal = Spacing.Md, vertical = Spacing.Sm),
+                    modifier = Modifier.height(Sizes.ControlHeight),
                 ) {
-                    Text("应用", color = InkPrimary)
+                    Text("应用", style = MaterialTheme.typography.labelLarge, color = InkPrimary)
                 }
             }
 
@@ -680,24 +682,19 @@ private fun PdfControlsPanel(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Surface(
-                            color = RedPenSoft,
-                            shape = RoundedCornerShape(Radii.Chip),
-                        ) {
-                            Text(
-                                text = "去灰底",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = RedPen,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(Spacing.Sm))
                         Text(
-                            text = "强度 $whitenPct%",
+                            text = "去灰底",
                             style = MaterialTheme.typography.labelMedium,
                             color = InkPrimary,
-                            fontWeight = FontWeight.Medium,
+                        )
+                        Spacer(Modifier.width(Spacing.Sm))
+                        Text(
+                            text = "$whitenPct%",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = InkSecondary,
                         )
                         if (state.detectedBgHex != null && state.autoWhitenColor != null) {
                             Spacer(Modifier.width(Spacing.Sm))
@@ -712,12 +709,12 @@ private fun PdfControlsPanel(
                             contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 0.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Default.AutoAwesome,
+                                imageVector = Icons.Default.Colorize,
                                 contentDescription = null,
-                                tint = InkPrimary,
-                                modifier = Modifier.size(15.dp),
+                                tint = InkSecondary,
+                                modifier = Modifier.size(16.dp),
                             )
-                            Spacer(Modifier.width(4.dp))
+                            Spacer(Modifier.width(Spacing.Xs))
                             Text(
                                 text = "自动识别",
                                 style = MaterialTheme.typography.labelMedium,
@@ -727,7 +724,7 @@ private fun PdfControlsPanel(
                         if (activeWhiten != null) {
                             IconButton(
                                 onClick = onResetWhiten,
-                                modifier = Modifier.size(30.dp),
+                                modifier = Modifier.size(32.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
@@ -745,13 +742,13 @@ private fun PdfControlsPanel(
                         valueRange = 0f..0.45f,
                         steps = 44,
                         colors = SliderDefaults.colors(
-                            thumbColor = RedPen,
-                            activeTrackColor = RedPen,
+                            thumbColor = InkPrimary,
+                            activeTrackColor = InkPrimary,
                             inactiveTrackColor = Hairline,
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(28.dp),
+                            .height(32.dp),
                     )
 
                     HorizontalDivider(
@@ -768,7 +765,6 @@ private fun PdfControlsPanel(
                             Text(
                                 text = "兼容模式（打印推荐）",
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Medium,
                                 color = InkPrimary,
                             )
                             Text(
@@ -782,7 +778,7 @@ private fun PdfControlsPanel(
                             onCheckedChange = onCompatModeChange,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = InkOnDark,
-                                checkedTrackColor = RedPen,
+                                checkedTrackColor = InkPrimary,
                                 uncheckedThumbColor = PaperSurface,
                                 uncheckedTrackColor = Hairline,
                             ),
@@ -790,7 +786,7 @@ private fun PdfControlsPanel(
                     }
 
                     if (state.compatMode) {
-                        Spacer(Modifier.height(Spacing.Xs))
+                        Spacer(Modifier.height(Spacing.Sm))
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(Spacing.Xs),
                             verticalAlignment = Alignment.CenterVertically,
@@ -805,21 +801,21 @@ private fun PdfControlsPanel(
                                 val selected = state.compatQuality == preset
                                 Surface(
                                     onClick = { onCompatQualityChange(preset) },
-                                    color = if (selected) RedPenSoft else PaperSurface,
+                                    color = if (selected) InkPrimary else PaperSurface,
                                     shape = RoundedCornerShape(Radii.Chip),
                                     border = BorderStroke(
                                         width = 1.dp,
-                                        color = if (selected) RedPen else Hairline,
+                                        color = if (selected) InkPrimary else Hairline,
                                     ),
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Text(
                                         text = preset.label,
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) RedPen else InkPrimary,
+                                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                        color = if (selected) InkOnDark else InkSecondary,
                                         textAlign = TextAlign.Center,
-                                        modifier = Modifier.padding(vertical = 5.dp),
+                                        modifier = Modifier.padding(vertical = Spacing.Xs),
                                     )
                                 }
                             }
@@ -848,7 +844,7 @@ private fun QuickActionChip(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = if (enabled) InkPrimary else InkTertiary,
-            modifier = Modifier.padding(horizontal = Spacing.Md, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = Spacing.Md, vertical = Spacing.Sm),
         )
     }
 }
@@ -865,19 +861,22 @@ private fun WhitenSwatchBadge(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = Spacing.Sm, vertical = 2.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(10.dp)
+                    .size(8.dp)
                     .clip(CircleShape)
                     .background(Color(color.r, color.g, color.b))
                     .border(0.5.dp, Hairline, CircleShape),
             )
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(Spacing.Xs))
             Text(
                 text = hex,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum",
+                ),
                 color = InkSecondary,
             )
         }
@@ -911,6 +910,7 @@ private fun PdfPageCard(
         colors = CardDefaults.cardColors(containerColor = PaperSurface),
         border = BorderStroke(borderWidth, borderColor),
         shape = RoundedCornerShape(Radii.Card),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Radii.Card))
@@ -938,23 +938,7 @@ private fun PdfPageCard(
                     CircularProgressIndicator(
                         color = InkTertiary,
                         strokeWidth = 2.dp,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-
-                // 右上角状态徽章
-                Surface(
-                    color = if (isSelected) RedPen else InkPrimary.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(Radii.Chip),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(Spacing.Xs),
-                ) {
-                    Text(
-                        text = if (isSelected) "反色" else "原样",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = InkOnDark,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
@@ -964,19 +948,18 @@ private fun PdfPageCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Spacing.Sm, vertical = 6.dp),
+                    .padding(horizontal = Spacing.Sm, vertical = Spacing.Sm),
             ) {
                 Text(
                     text = "第 ${displayPos + 1} 页",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     color = InkPrimary,
                 )
                 if (origIndex != displayPos) {
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(Spacing.Xs))
                     Text(
                         text = "原 ${origIndex + 1}",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = InkTertiary,
                     )
                 }
@@ -986,7 +969,7 @@ private fun PdfPageCard(
                     IconButton(
                         onClick = onMoveLeft,
                         enabled = displayPos > 0,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(28.dp),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -998,7 +981,7 @@ private fun PdfPageCard(
                     IconButton(
                         onClick = onMoveRight,
                         enabled = displayPos < totalPages - 1,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(28.dp),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
@@ -1010,7 +993,7 @@ private fun PdfPageCard(
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(18.dp)
+                            .size(20.dp)
                             .clip(CircleShape)
                             .background(if (isSelected) RedPen else Color.Transparent)
                             .border(
@@ -1044,12 +1027,12 @@ private fun PdfExportBottomBar(
 ) {
     val context = LocalContext.current
 
-    Surface(
-        color = PaperSurface,
-        shadowElevation = 4.dp,
-        border = BorderStroke(1.dp, Hairline),
-        modifier = Modifier.fillMaxWidth(),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(PaperSurface),
     ) {
+        HorizontalDivider(thickness = 1.dp, color = Hairline)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1066,29 +1049,31 @@ private fun PdfExportBottomBar(
                     ) {
                         Text(
                             text = if (state.compatMode) {
-                                "正在渲染兼容模式 (${export.done}/${export.total})..."
+                                "正在渲染兼容模式 ${export.done} / ${export.total}"
                             } else {
-                                "正在无损处理页面 (${export.done}/${export.total})..."
+                                "正在无损处理 ${export.done} / ${export.total}"
                             },
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = InkPrimary,
                             modifier = Modifier.weight(1f),
                         )
                         Text(
                             text = "${(progress * 100).roundToInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = RedPen,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = InkPrimary,
                         )
                     }
                     LinearProgressIndicator(
                         progress = { progress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = RedPen,
-                        trackColor = PaperSunken,
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                        color = InkPrimary,
+                        trackColor = Hairline,
                     )
                 }
 
@@ -1099,7 +1084,10 @@ private fun PdfExportBottomBar(
                     }
                     Text(
                         text = "${ready.fileName} · $sizeText",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum",
+                        ),
                         color = InkSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1111,8 +1099,10 @@ private fun PdfExportBottomBar(
                         OutlinedButton(
                             onClick = { onSaveToDownloads(ready) },
                             shape = RoundedCornerShape(Radii.Control),
-                            border = BorderStroke(1.dp, InkPrimary),
-                            modifier = Modifier.weight(1f),
+                            border = BorderStroke(1.dp, Hairline),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Download,
@@ -1121,7 +1111,7 @@ private fun PdfExportBottomBar(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(Spacing.Xs))
-                            Text("保存到下载", color = InkPrimary)
+                            Text("保存到下载", style = MaterialTheme.typography.labelLarge, color = InkPrimary)
                         }
                         Button(
                             onClick = { onShare(ready) },
@@ -1130,7 +1120,9 @@ private fun PdfExportBottomBar(
                                 contentColor = InkOnDark,
                             ),
                             shape = RoundedCornerShape(Radii.Control),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Share,
@@ -1138,7 +1130,7 @@ private fun PdfExportBottomBar(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(Spacing.Xs))
-                            Text("分享 PDF")
+                            Text("分享 PDF", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -1153,7 +1145,9 @@ private fun PdfExportBottomBar(
                             contentColor = InkOnDark,
                         ),
                         shape = RoundedCornerShape(Radii.Control),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.InvertColors,
@@ -1163,15 +1157,15 @@ private fun PdfExportBottomBar(
                         Spacer(Modifier.width(Spacing.Sm))
                         val label = when {
                             state.compatMode ->
-                                "导出兼容模式 PDF（${state.compatQuality.label} · 已选 ${state.selectedPages.size} 页反色）"
+                                "导出兼容 PDF（${state.compatQuality.label} · ${state.selectedPages.size} 页）"
                             state.selectedPages.isNotEmpty() ->
-                                "导出反色 PDF（已选 ${state.selectedPages.size} 页）"
+                                "导出反色 PDF（${state.selectedPages.size} 页）"
                             state.isOrderModified ->
                                 "导出重排后的 PDF"
                             else ->
-                                "请先选择需要反色的页面"
+                                "请先选择反色页面"
                         }
-                        Text(label)
+                        Text(label, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }

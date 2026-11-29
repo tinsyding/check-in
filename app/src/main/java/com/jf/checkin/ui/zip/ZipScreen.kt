@@ -434,7 +434,7 @@ private fun SizeMultiplierRow(
                         },
                     ),
                     modifier = Modifier
-                        .width(26.dp)
+                        .width(28.dp)
                         .onFocusChanged { state ->
                             focused = state.isFocused
                             if (!state.isFocused && textValue.isBlank()) {

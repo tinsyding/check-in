@@ -237,7 +237,7 @@ fun SettingsScreen(
                         color = InkSecondary
                     )
                     Text(
-                        text = "姓名会展示在导出的签到表长图副标题中。",
+                        text = "姓名会展示在导出的签到表长图副标题中",
                         style = MaterialTheme.typography.bodySmall,
                         color = InkTertiary
                     )
@@ -298,6 +298,7 @@ fun SettingsScreen(
                             prefRepository.saveCredentials(username, password)
                             Toast.makeText(context, "账密已保存在本地", Toast.LENGTH_SHORT).show()
                         },
+                        shape = RoundedCornerShape(Radii.Control),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -361,6 +362,7 @@ fun SettingsScreen(
                             prefRepository.saveTmsCredentials(tmsUsername.trim(), tmsPassword)
                             Toast.makeText(context, "校管家账密已保存在本地", Toast.LENGTH_SHORT).show()
                         },
+                        shape = RoundedCornerShape(Radii.Control),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -459,7 +461,7 @@ fun SettingsScreen(
                     }
 
                     Text(
-                        text = "支持配置多台打印机的 IP 与端口别名，在席卡打印弹窗可直接快速切换。",
+                        text = "支持配置多台打印机的 IP 与端口别名，在席卡打印弹窗可直接快速切换",
                         style = MaterialTheme.typography.bodySmall,
                         color = InkTertiary
                     )
@@ -538,6 +540,8 @@ fun SettingsScreen(
                                                 }
                                             },
                                             enabled = !isTestingThis,
+                                            shape = RoundedCornerShape(Radii.Control),
+                                            border = BorderStroke(1.dp, Hairline),
                                             contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = Spacing.Xs)
                                         ) {
                                             if (isTestingThis) {
@@ -556,6 +560,8 @@ fun SettingsScreen(
                                                     prefRepository.printerPort = profile.port
                                                     Toast.makeText(context, "已将 ${profile.name} 设为默认", Toast.LENGTH_SHORT).show()
                                                 },
+                                                shape = RoundedCornerShape(Radii.Control),
+                                                border = BorderStroke(1.dp, Hairline),
                                                 contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = Spacing.Xs)
                                             ) {
                                                 Text("设为默认", style = MaterialTheme.typography.labelMedium)
@@ -659,6 +665,8 @@ fun SettingsScreen(
 
                     OutlinedButton(
                         onClick = { filePickerLauncher.launch("*/*") },
+                        shape = RoundedCornerShape(Radii.Control),
+                        border = BorderStroke(1.dp, Hairline),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -672,6 +680,7 @@ fun SettingsScreen(
                                 studentRepository.clearAllStudents()
                                 Toast.makeText(context, "已清空当前全部学生名单", Toast.LENGTH_SHORT).show()
                             },
+                            shape = RoundedCornerShape(Radii.Control),
                             border = BorderStroke(1.dp, Danger),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -831,13 +840,18 @@ fun SettingsScreen(
                         prefRepository.savePrinterProfiles(updated)
                         showAddPrinterDialog = false
                         Toast.makeText(context, "已添加打印机: $alias", Toast.LENGTH_SHORT).show()
-                    }
+                    },
+                    shape = RoundedCornerShape(Radii.Control)
                 ) {
                     Text("添加")
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showAddPrinterDialog = false }) {
+                OutlinedButton(
+                    onClick = { showAddPrinterDialog = false },
+                    shape = RoundedCornerShape(Radii.Control),
+                    border = BorderStroke(1.dp, Hairline)
+                ) {
                     Text("取消")
                 }
             }
