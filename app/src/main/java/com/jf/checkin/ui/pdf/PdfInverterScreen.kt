@@ -71,6 +71,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -98,6 +100,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.jf.checkin.logic.pdf.CompatQuality
 import com.jf.checkin.logic.pdf.WhitenColor
 import com.jf.checkin.logic.pdf.buildInvertPreviewColorFilter
 import com.jf.checkin.logic.pdf.savePdfToDownloads
@@ -121,11 +124,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+private val PICKER_MIME_TYPES = arrayOf("application/pdf", "image/*")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfInverterScreen(
     state: PdfInverterUiState,
-    onPickPdf: (Uri) -> Unit,
+    onPickFiles: (List<Uri>) -> Unit,
     onLoadThumbnail: suspend (Int) -> Bitmap?,
     onTogglePage: (Int) -> Unit,
     onSmartSelect: () -> Unit,
@@ -142,6 +147,8 @@ fun PdfInverterScreen(
     onManualWhitenChange: (Float) -> Unit,
     onAutoDetectBg: () -> Unit,
     onResetWhiten: () -> Unit,
+    onCompatModeChange: (Boolean) -> Unit,
+    onCompatQualityChange: (CompatQuality) -> Unit,
     onExport: () -> Unit,
     onShowMessage: (String) -> Unit,
     onMessageShown: () -> Unit,
@@ -153,11 +160,11 @@ fun PdfInverterScreen(
     var controlsExpanded by remember { mutableStateOf(true) }
     var pendingSavePdf by remember { mutableStateOf<ReadyPdf?>(null) }
 
-    val pdfPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            onPickPdf(uri)
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onPickFiles(uris)
         }
     }
 
@@ -236,7 +243,7 @@ fun PdfInverterScreen(
                 actions = {
                     if (state.hasDocument) {
                         TextButton(
-                            onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
+                            onClick = { filePicker.launch(PICKER_MIME_TYPES) },
                         ) {
                             Icon(
                                 imageVector = Icons.Default.FolderOpen,
@@ -288,7 +295,7 @@ fun PdfInverterScreen(
                         CircularProgressIndicator(color = RedPen)
                         Spacer(Modifier.height(Spacing.Md))
                         Text(
-                            text = "正在解析 PDF...",
+                            text = "正在解析并合并文件...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = InkSecondary,
                         )
@@ -297,7 +304,7 @@ fun PdfInverterScreen(
 
                 !state.hasDocument -> {
                     PdfEmptyPickerView(
-                        onPickClick = { pdfPicker.launch(arrayOf("application/pdf")) },
+                        onPickClick = { filePicker.launch(PICKER_MIME_TYPES) },
                     )
                 }
 
@@ -326,6 +333,8 @@ fun PdfInverterScreen(
                                 onManualWhitenChange = onManualWhitenChange,
                                 onAutoDetectBg = onAutoDetectBg,
                                 onResetWhiten = onResetWhiten,
+                                onCompatModeChange = onCompatModeChange,
+                                onCompatQualityChange = onCompatQualityChange,
                             )
                         }
 
@@ -405,14 +414,14 @@ private fun PdfEmptyPickerView(
                 }
                 Spacer(Modifier.height(Spacing.Lg))
                 Text(
-                    text = "选择需要反色的 PDF 文件",
+                    text = "选择 PDF 或图片文件",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = InkPrimary,
                 )
                 Spacer(Modifier.height(Spacing.Sm))
                 Text(
-                    text = "无损矢量反色，完整保留清晰文字、书签与超链接；支持智能识别黑板暗底页、去灰底漂白与页面排序。",
+                    text = "支持单个或多个 PDF、图片混合导入；默认无损矢量反色，提供智能识别暗底、去灰底漂白、页面排序与兼容打印模式。",
                     style = MaterialTheme.typography.bodySmall,
                     color = InkSecondary,
                     textAlign = TextAlign.Center,
@@ -433,11 +442,11 @@ private fun PdfEmptyPickerView(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(Spacing.Sm))
-                    Text("选择 PDF 文件")
+                    Text("选择 PDF / 图片")
                 }
                 Spacer(Modifier.height(Spacing.Md))
                 Text(
-                    text = "也支持从微信、QQ 或文件管理器直接分享 PDF 到本页",
+                    text = "也支持从微信、QQ 或相册直接分享 PDF 或多张图片到本页",
                     style = MaterialTheme.typography.labelSmall,
                     color = InkTertiary,
                     textAlign = TextAlign.Center,
@@ -543,6 +552,8 @@ private fun PdfControlsPanel(
     onManualWhitenChange: (Float) -> Unit,
     onAutoDetectBg: () -> Unit,
     onResetWhiten: () -> Unit,
+    onCompatModeChange: (Boolean) -> Unit,
+    onCompatQualityChange: (CompatQuality) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
     val activeWhiten = state.activeWhitenColor
@@ -742,6 +753,78 @@ private fun PdfControlsPanel(
                             .fillMaxWidth()
                             .height(28.dp),
                     )
+
+                    HorizontalDivider(
+                        color = Hairline,
+                        modifier = Modifier.padding(vertical = Spacing.Xs),
+                    )
+
+                    // 兼容模式（静态图像扁平化封装，100% 兼容打印店与老旧阅读器）
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "兼容模式（打印推荐）",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = InkPrimary,
+                            )
+                            Text(
+                                text = "静态图像重新封装，兼容各类打印驱动与阅读器",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkTertiary,
+                            )
+                        }
+                        Switch(
+                            checked = state.compatMode,
+                            onCheckedChange = onCompatModeChange,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = InkOnDark,
+                                checkedTrackColor = RedPen,
+                                uncheckedThumbColor = PaperSurface,
+                                uncheckedTrackColor = Hairline,
+                            ),
+                        )
+                    }
+
+                    if (state.compatMode) {
+                        Spacer(Modifier.height(Spacing.Xs))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.Xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "质量",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkSecondary,
+                            )
+                            CompatQuality.entries.forEach { preset ->
+                                val selected = state.compatQuality == preset
+                                Surface(
+                                    onClick = { onCompatQualityChange(preset) },
+                                    color = if (selected) RedPenSoft else PaperSurface,
+                                    shape = RoundedCornerShape(Radii.Chip),
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = if (selected) RedPen else Hairline,
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(
+                                        text = preset.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) RedPen else InkPrimary,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 5.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -982,7 +1065,11 @@ private fun PdfExportBottomBar(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = "正在无损处理页面 (${export.done}/${export.total})...",
+                            text = if (state.compatMode) {
+                                "正在渲染兼容模式 (${export.done}/${export.total})..."
+                            } else {
+                                "正在无损处理页面 (${export.done}/${export.total})..."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = InkPrimary,
                             modifier = Modifier.weight(1f),
@@ -1057,7 +1144,7 @@ private fun PdfExportBottomBar(
                 }
 
                 PdfExportState.Idle -> {
-                    val canExport = state.selectedPages.isNotEmpty() || state.isOrderModified
+                    val canExport = state.selectedPages.isNotEmpty() || state.isOrderModified || state.compatMode
                     Button(
                         onClick = onExport,
                         enabled = canExport,
@@ -1075,6 +1162,8 @@ private fun PdfExportBottomBar(
                         )
                         Spacer(Modifier.width(Spacing.Sm))
                         val label = when {
+                            state.compatMode ->
+                                "导出兼容模式 PDF（${state.compatQuality.label} · 已选 ${state.selectedPages.size} 页反色）"
                             state.selectedPages.isNotEmpty() ->
                                 "导出反色 PDF（已选 ${state.selectedPages.size} 页）"
                             state.isOrderModified ->
