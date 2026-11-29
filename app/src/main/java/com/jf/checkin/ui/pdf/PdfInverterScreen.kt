@@ -34,8 +34,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -64,7 +62,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -92,10 +89,8 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -105,7 +100,6 @@ import com.jf.checkin.logic.pdf.WhitenColor
 import com.jf.checkin.logic.pdf.buildInvertPreviewColorFilter
 import com.jf.checkin.logic.pdf.savePdfToDownloads
 import com.jf.checkin.ui.theme.BadgeBackground
-import com.jf.checkin.ui.theme.Danger
 import com.jf.checkin.ui.theme.Hairline
 import com.jf.checkin.ui.theme.InkOnDark
 import com.jf.checkin.ui.theme.InkPrimary
@@ -137,10 +131,6 @@ fun PdfInverterScreen(
     onSelectAll: () -> Unit,
     onSelectNone: () -> Unit,
     onInvertSelection: () -> Unit,
-    onSelectOdd: () -> Unit,
-    onSelectEven: () -> Unit,
-    onRangeInputChange: (String) -> Unit,
-    onApplyRange: () -> Unit,
     onToggleReorderMode: (Boolean) -> Unit,
     onMovePage: (Int, Int) -> Unit,
     onResetOrder: () -> Unit,
@@ -332,10 +322,6 @@ fun PdfInverterScreen(
                                 onSelectAll = onSelectAll,
                                 onSelectNone = onSelectNone,
                                 onInvertSelection = onInvertSelection,
-                                onSelectOdd = onSelectOdd,
-                                onSelectEven = onSelectEven,
-                                onRangeInputChange = onRangeInputChange,
-                                onApplyRange = onApplyRange,
                                 onToggleReorderMode = onToggleReorderMode,
                                 onResetOrder = onResetOrder,
                                 onManualWhitenChange = onManualWhitenChange,
@@ -543,10 +529,6 @@ private fun PdfControlsPanel(
     onSelectAll: () -> Unit,
     onSelectNone: () -> Unit,
     onInvertSelection: () -> Unit,
-    onSelectOdd: () -> Unit,
-    onSelectEven: () -> Unit,
-    onRangeInputChange: (String) -> Unit,
-    onApplyRange: () -> Unit,
     onToggleReorderMode: (Boolean) -> Unit,
     onResetOrder: () -> Unit,
     onManualWhitenChange: (Float) -> Unit,
@@ -555,7 +537,6 @@ private fun PdfControlsPanel(
     onCompatModeChange: (Boolean) -> Unit,
     onCompatQualityChange: (CompatQuality) -> Unit,
 ) {
-    val focusManager = LocalFocusManager.current
     val activeWhiten = state.activeWhitenColor
     val whitenPct = ((activeWhiten?.maxChannel ?: 0f) * 100f).roundToInt()
 
@@ -584,8 +565,6 @@ private fun PdfControlsPanel(
                 item { QuickActionChip(label = "全选", onClick = onSelectAll) }
                 item { QuickActionChip(label = "全不选", onClick = onSelectNone) }
                 item { QuickActionChip(label = "反选", onClick = onInvertSelection) }
-                item { QuickActionChip(label = "奇数页", onClick = onSelectOdd) }
-                item { QuickActionChip(label = "偶数页", onClick = onSelectEven) }
                 item {
                     FilterChip(
                         selected = state.reorderMode,
@@ -616,56 +595,6 @@ private fun PdfControlsPanel(
                 }
             }
 
-            // 页码范围输入
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                OutlinedTextField(
-                    value = state.rangeInput,
-                    onValueChange = onRangeInputChange,
-                    placeholder = {
-                        Text(
-                            "页码范围，如 1-3, 5, 8-10",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = InkTertiary,
-                        )
-                    },
-                    singleLine = true,
-                    isError = state.rangeError != null,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(color = InkPrimary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            focusManager.clearFocus()
-                            onApplyRange()
-                        }
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedButton(
-                    onClick = {
-                        focusManager.clearFocus()
-                        onApplyRange()
-                    },
-                    shape = RoundedCornerShape(Radii.Control),
-                    border = BorderStroke(1.dp, Hairline),
-                    contentPadding = PaddingValues(horizontal = Spacing.Md, vertical = Spacing.Sm),
-                    modifier = Modifier.height(Sizes.ControlHeight),
-                ) {
-                    Text("应用", style = MaterialTheme.typography.labelLarge, color = InkPrimary)
-                }
-            }
-
-            if (state.rangeError != null) {
-                Text(
-                    text = state.rangeError,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Danger,
-                )
-            }
-
             // 增强模块：去灰底（黑板漂白）
             Surface(
                 color = PaperSunken,
@@ -676,7 +605,7 @@ private fun PdfControlsPanel(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = Spacing.Md, vertical = Spacing.Sm),
+                        .padding(horizontal = Spacing.Md, vertical = Spacing.Xs),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -704,9 +633,12 @@ private fun PdfControlsPanel(
                             )
                         }
                         Spacer(Modifier.weight(1f))
-                        TextButton(
-                            onClick = onAutoDetectBg,
-                            contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 0.dp),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(Radii.Chip))
+                                .clickable(onClick = onAutoDetectBg)
+                                .padding(horizontal = Spacing.Sm, vertical = Spacing.Xs),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Colorize,
@@ -722,9 +654,13 @@ private fun PdfControlsPanel(
                             )
                         }
                         if (activeWhiten != null) {
-                            IconButton(
-                                onClick = onResetWhiten,
-                                modifier = Modifier.size(32.dp),
+                            Spacer(Modifier.width(Spacing.Xs))
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(RoundedCornerShape(Radii.Chip))
+                                    .clickable(onClick = onResetWhiten),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
@@ -748,7 +684,7 @@ private fun PdfControlsPanel(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(32.dp),
+                            .height(24.dp),
                     )
 
                     HorizontalDivider(
