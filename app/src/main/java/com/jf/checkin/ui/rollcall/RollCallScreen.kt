@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.InvertColors
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.MoreVert
@@ -109,6 +110,7 @@ import com.jf.checkin.data.remote.TmsMissingCourse
 import com.jf.checkin.data.remote.TmsMissingReport
 import com.jf.checkin.data.remote.TmsSyncPreview
 import com.jf.checkin.logic.NameplateFontStyle
+import com.jf.checkin.ui.pdf.PdfInverterActivity
 import com.jf.checkin.ui.zip.ZipActivity
 import com.jf.checkin.ui.theme.Danger
 import com.jf.checkin.ui.theme.Hairline
@@ -322,6 +324,16 @@ fun RollCallScreen(
                     Icon(
                         imageVector = Icons.Default.FolderZip,
                         contentDescription = "图片打包",
+                        tint = InkSecondary
+                    )
+                }
+                // PDF 无损反色
+                IconButton(onClick = {
+                    context.startActivity(Intent(context, PdfInverterActivity::class.java))
+                }) {
+                    Icon(
+                        imageVector = Icons.Default.InvertColors,
+                        contentDescription = "PDF 反色",
                         tint = InkSecondary
                     )
                 }

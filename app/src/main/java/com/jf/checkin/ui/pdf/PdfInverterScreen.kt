@@ -1,0 +1,1091 @@
+package com.jf.checkin.ui.pdf
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.text.format.Formatter
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.InvertColors
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.jf.checkin.logic.pdf.WhitenColor
+import com.jf.checkin.logic.pdf.buildInvertPreviewColorFilter
+import com.jf.checkin.logic.pdf.savePdfToDownloads
+import com.jf.checkin.ui.theme.BadgeBackground
+import com.jf.checkin.ui.theme.Danger
+import com.jf.checkin.ui.theme.Hairline
+import com.jf.checkin.ui.theme.InkOnDark
+import com.jf.checkin.ui.theme.InkPrimary
+import com.jf.checkin.ui.theme.InkSecondary
+import com.jf.checkin.ui.theme.InkTertiary
+import com.jf.checkin.ui.theme.PaperBackground
+import com.jf.checkin.ui.theme.PaperSunken
+import com.jf.checkin.ui.theme.PaperSurface
+import com.jf.checkin.ui.theme.Radii
+import com.jf.checkin.ui.theme.RedPen
+import com.jf.checkin.ui.theme.RedPenSoft
+import com.jf.checkin.ui.theme.Spacing
+import com.jf.checkin.util.ShareUtil
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PdfInverterScreen(
+    state: PdfInverterUiState,
+    onPickPdf: (Uri) -> Unit,
+    onLoadThumbnail: suspend (Int) -> Bitmap?,
+    onTogglePage: (Int) -> Unit,
+    onSmartSelect: () -> Unit,
+    onSelectAll: () -> Unit,
+    onSelectNone: () -> Unit,
+    onInvertSelection: () -> Unit,
+    onSelectOdd: () -> Unit,
+    onSelectEven: () -> Unit,
+    onRangeInputChange: (String) -> Unit,
+    onApplyRange: () -> Unit,
+    onToggleReorderMode: (Boolean) -> Unit,
+    onMovePage: (Int, Int) -> Unit,
+    onResetOrder: () -> Unit,
+    onManualWhitenChange: (Float) -> Unit,
+    onAutoDetectBg: () -> Unit,
+    onResetWhiten: () -> Unit,
+    onExport: () -> Unit,
+    onShowMessage: (String) -> Unit,
+    onMessageShown: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var controlsExpanded by remember { mutableStateOf(true) }
+    var pendingSavePdf by remember { mutableStateOf<ReadyPdf?>(null) }
+
+    val pdfPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            onPickPdf(uri)
+        }
+    }
+
+    val performSaveToDownloads: (ReadyPdf) -> Unit = { ready ->
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                savePdfToDownloads(context, ready.file, ready.fileName)
+            }
+            result.onSuccess { path ->
+                onShowMessage("已保存到下载目录：$path")
+            }.onFailure { err ->
+                onShowMessage("保存失败：${err.message ?: "请重试"}")
+            }
+        }
+    }
+
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val target = pendingSavePdf
+        pendingSavePdf = null
+        if (granted && target != null) {
+            performSaveToDownloads(target)
+        } else if (!granted) {
+            onShowMessage("未授予存储权限，无法保存到下载目录")
+        }
+    }
+
+    val requestSaveToDownloads: (ReadyPdf) -> Unit = { ready ->
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingSavePdf = ready
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            performSaveToDownloads(ready)
+        }
+    }
+
+    LaunchedEffect(state.message) {
+        val msg = state.message
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            onMessageShown()
+        }
+    }
+
+    val invertColorFilter = remember(state.activeWhitenColor) {
+        buildInvertPreviewColorFilter(state.activeWhitenColor)
+    }
+
+    Scaffold(
+        containerColor = PaperBackground,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "PDF 无损反色",
+                        fontWeight = FontWeight.SemiBold,
+                        color = InkPrimary,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "返回",
+                            tint = InkPrimary,
+                        )
+                    }
+                },
+                actions = {
+                    if (state.hasDocument) {
+                        TextButton(
+                            onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FolderOpen,
+                                contentDescription = null,
+                                tint = InkSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(Spacing.Xs))
+                            Text("更换文件", color = InkPrimary)
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = PaperSurface),
+            )
+        },
+        bottomBar = {
+            if (state.hasDocument) {
+                PdfExportBottomBar(
+                    state = state,
+                    onExport = onExport,
+                    onSaveToDownloads = requestSaveToDownloads,
+                    onShare = { ready ->
+                        runCatching {
+                            ShareUtil.sharePdf(
+                                context = context,
+                                pdfFile = ready.file,
+                                title = ready.fileName,
+                                chooserTitle = "分享反色 PDF 给...",
+                            )
+                        }.onFailure {
+                            Toast.makeText(context, "分享失败", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+            }
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            when {
+                state.isLoadingDocument -> {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        CircularProgressIndicator(color = RedPen)
+                        Spacer(Modifier.height(Spacing.Md))
+                        Text(
+                            text = "正在解析 PDF...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = InkSecondary,
+                        )
+                    }
+                }
+
+                !state.hasDocument -> {
+                    PdfEmptyPickerView(
+                        onPickClick = { pdfPicker.launch(arrayOf("application/pdf")) },
+                    )
+                }
+
+                else -> {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // 文档摘要与折叠开关
+                        PdfHeaderStrip(
+                            state = state,
+                            controlsExpanded = controlsExpanded,
+                            onToggleExpand = { controlsExpanded = !controlsExpanded },
+                        )
+
+                        if (controlsExpanded) {
+                            PdfControlsPanel(
+                                state = state,
+                                onSmartSelect = onSmartSelect,
+                                onSelectAll = onSelectAll,
+                                onSelectNone = onSelectNone,
+                                onInvertSelection = onInvertSelection,
+                                onSelectOdd = onSelectOdd,
+                                onSelectEven = onSelectEven,
+                                onRangeInputChange = onRangeInputChange,
+                                onApplyRange = onApplyRange,
+                                onToggleReorderMode = onToggleReorderMode,
+                                onResetOrder = onResetOrder,
+                                onManualWhitenChange = onManualWhitenChange,
+                                onAutoDetectBg = onAutoDetectBg,
+                                onResetWhiten = onResetWhiten,
+                            )
+                        }
+
+                        HorizontalDivider(color = Hairline)
+
+                        // 页面缩略图网格
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 152.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentPadding = PaddingValues(Spacing.Md),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.Sm),
+                        ) {
+                            itemsIndexed(
+                                items = state.pageOrder,
+                                key = { _, origIndex -> "${state.documentSessionId}_$origIndex" },
+                            ) { displayPos, origIndex ->
+                                PdfPageCard(
+                                    sessionId = state.documentSessionId,
+                                    displayPos = displayPos,
+                                    origIndex = origIndex,
+                                    totalPages = state.totalPages,
+                                    isSelected = origIndex in state.selectedPages,
+                                    reorderMode = state.reorderMode,
+                                    invertColorFilter = invertColorFilter,
+                                    onLoadThumbnail = onLoadThumbnail,
+                                    onToggleSelect = { onTogglePage(origIndex) },
+                                    onMoveLeft = { onMovePage(displayPos, displayPos - 1) },
+                                    onMoveRight = { onMovePage(displayPos, displayPos + 1) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfEmptyPickerView(
+    onPickClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(Spacing.Xl),
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = PaperSurface),
+            border = BorderStroke(1.dp, Hairline),
+            shape = RoundedCornerShape(Radii.Card),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.Xl, vertical = Spacing.Xxxl),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Surface(
+                    color = RedPenSoft,
+                    shape = CircleShape,
+                    modifier = Modifier.size(64.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.PictureAsPdf,
+                            contentDescription = null,
+                            tint = RedPen,
+                            modifier = Modifier.size(32.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(Spacing.Lg))
+                Text(
+                    text = "选择需要反色的 PDF 文件",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = InkPrimary,
+                )
+                Spacer(Modifier.height(Spacing.Sm))
+                Text(
+                    text = "无损矢量反色，完整保留清晰文字、书签与超链接；支持智能识别黑板暗底页、去灰底漂白与页面排序。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkSecondary,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 20.sp,
+                )
+                Spacer(Modifier.height(Spacing.Xl))
+                Button(
+                    onClick = onPickClick,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = InkPrimary,
+                        contentColor = InkOnDark,
+                    ),
+                    shape = RoundedCornerShape(Radii.Control),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FolderOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(Spacing.Sm))
+                    Text("选择 PDF 文件")
+                }
+                Spacer(Modifier.height(Spacing.Md))
+                Text(
+                    text = "也支持从微信、QQ 或文件管理器直接分享 PDF 到本页",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkTertiary,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfHeaderStrip(
+    state: PdfInverterUiState,
+    controlsExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+) {
+    val context = LocalContext.current
+    val sizeText = remember(state.fileSize) {
+        Formatter.formatShortFileSize(context, state.fileSize)
+    }
+
+    Surface(
+        color = PaperSurface,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.Lg, vertical = Spacing.Sm),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = state.fileName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = InkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    val summary = if (state.isAnalyzing) {
+                        "正在识别暗底页面 (${state.analyzeScanned}/${state.totalPages})..."
+                    } else {
+                        "已选 ${state.selectedPages.size} / ${state.totalPages} 页反色 · $sizeText"
+                    }
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (state.isAnalyzing) RedPen else InkSecondary,
+                    )
+                }
+
+                TextButton(
+                    onClick = onToggleExpand,
+                    contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 0.dp),
+                ) {
+                    Text(
+                        text = if (controlsExpanded) "收起工具" else "展开工具",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = InkSecondary,
+                    )
+                    Icon(
+                        imageVector = if (controlsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = InkSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+
+            if (state.isAnalyzing && state.totalPages > 0) {
+                Spacer(Modifier.height(Spacing.Xs))
+                LinearProgressIndicator(
+                    progress = { (state.analyzeScanned.toFloat() / state.totalPages).coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = RedPen,
+                    trackColor = PaperSunken,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfControlsPanel(
+    state: PdfInverterUiState,
+    onSmartSelect: () -> Unit,
+    onSelectAll: () -> Unit,
+    onSelectNone: () -> Unit,
+    onInvertSelection: () -> Unit,
+    onSelectOdd: () -> Unit,
+    onSelectEven: () -> Unit,
+    onRangeInputChange: (String) -> Unit,
+    onApplyRange: () -> Unit,
+    onToggleReorderMode: (Boolean) -> Unit,
+    onResetOrder: () -> Unit,
+    onManualWhitenChange: (Float) -> Unit,
+    onAutoDetectBg: () -> Unit,
+    onResetWhiten: () -> Unit,
+) {
+    val focusManager = LocalFocusManager.current
+    val activeWhiten = state.activeWhitenColor
+    val whitenPct = ((activeWhiten?.maxChannel ?: 0f) * 100f).roundToInt()
+
+    Surface(
+        color = PaperSurface,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.Lg, vertical = Spacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.Sm),
+        ) {
+            // 快捷选页与排序模式
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.Xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                item {
+                    QuickActionChip(
+                        label = "智能选页",
+                        enabled = !state.isAnalyzing,
+                        onClick = onSmartSelect,
+                    )
+                }
+                item { QuickActionChip(label = "全选", onClick = onSelectAll) }
+                item { QuickActionChip(label = "全不选", onClick = onSelectNone) }
+                item { QuickActionChip(label = "反选", onClick = onInvertSelection) }
+                item { QuickActionChip(label = "奇数页", onClick = onSelectOdd) }
+                item { QuickActionChip(label = "偶数页", onClick = onSelectEven) }
+                item {
+                    FilterChip(
+                        selected = state.reorderMode,
+                        onClick = { onToggleReorderMode(!state.reorderMode) },
+                        label = { Text("排序模式", style = MaterialTheme.typography.labelMedium) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.SwapHoriz,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = RedPenSoft,
+                            selectedLabelColor = RedPen,
+                            selectedLeadingIconColor = RedPen,
+                        ),
+                    )
+                }
+                if (state.isOrderModified) {
+                    item {
+                        QuickActionChip(
+                            label = "重置排序",
+                            onClick = onResetOrder,
+                        )
+                    }
+                }
+            }
+
+            // 页码范围输入
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                OutlinedTextField(
+                    value = state.rangeInput,
+                    onValueChange = onRangeInputChange,
+                    placeholder = {
+                        Text(
+                            "页码范围，如 1-3, 5, 8-10",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkTertiary,
+                        )
+                    },
+                    singleLine = true,
+                    isError = state.rangeError != null,
+                    textStyle = MaterialTheme.typography.bodySmall.copy(color = InkPrimary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            focusManager.clearFocus()
+                            onApplyRange()
+                        }
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = {
+                        focusManager.clearFocus()
+                        onApplyRange()
+                    },
+                    shape = RoundedCornerShape(Radii.Control),
+                    border = BorderStroke(1.dp, Hairline),
+                    contentPadding = PaddingValues(horizontal = Spacing.Md, vertical = Spacing.Sm),
+                ) {
+                    Text("应用", color = InkPrimary)
+                }
+            }
+
+            if (state.rangeError != null) {
+                Text(
+                    text = state.rangeError,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Danger,
+                )
+            }
+
+            // 增强模块：去灰底（黑板漂白）
+            Surface(
+                color = PaperSunken,
+                shape = RoundedCornerShape(Radii.Control),
+                border = BorderStroke(1.dp, Hairline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Spacing.Md, vertical = Spacing.Sm),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Surface(
+                            color = RedPenSoft,
+                            shape = RoundedCornerShape(Radii.Chip),
+                        ) {
+                            Text(
+                                text = "去灰底",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = RedPen,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(Spacing.Sm))
+                        Text(
+                            text = "强度 $whitenPct%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = InkPrimary,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        if (state.detectedBgHex != null && state.autoWhitenColor != null) {
+                            Spacer(Modifier.width(Spacing.Sm))
+                            WhitenSwatchBadge(
+                                color = state.autoWhitenColor,
+                                hex = state.detectedBgHex,
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(
+                            onClick = onAutoDetectBg,
+                            contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 0.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = InkPrimary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "自动识别",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = InkPrimary,
+                            )
+                        }
+                        if (activeWhiten != null) {
+                            IconButton(
+                                onClick = onResetWhiten,
+                                modifier = Modifier.size(30.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "重置去灰底",
+                                    tint = InkSecondary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Slider(
+                        value = (activeWhiten?.maxChannel ?: 0f).coerceIn(0f, 0.45f),
+                        onValueChange = onManualWhitenChange,
+                        valueRange = 0f..0.45f,
+                        steps = 44,
+                        colors = SliderDefaults.colors(
+                            thumbColor = RedPen,
+                            activeTrackColor = RedPen,
+                            inactiveTrackColor = Hairline,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(28.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickActionChip(
+    label: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        color = BadgeBackground,
+        shape = RoundedCornerShape(Radii.Control),
+        border = BorderStroke(1.dp, Hairline),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (enabled) InkPrimary else InkTertiary,
+            modifier = Modifier.padding(horizontal = Spacing.Md, vertical = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun WhitenSwatchBadge(
+    color: WhitenColor,
+    hex: String,
+) {
+    Surface(
+        color = PaperSurface,
+        shape = RoundedCornerShape(Radii.Chip),
+        border = BorderStroke(1.dp, Hairline),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(Color(color.r, color.g, color.b))
+                    .border(0.5.dp, Hairline, CircleShape),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = hex,
+                style = MaterialTheme.typography.labelSmall,
+                color = InkSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PdfPageCard(
+    sessionId: Int,
+    displayPos: Int,
+    origIndex: Int,
+    totalPages: Int,
+    isSelected: Boolean,
+    reorderMode: Boolean,
+    invertColorFilter: ColorFilter,
+    onLoadThumbnail: suspend (Int) -> Bitmap?,
+    onToggleSelect: () -> Unit,
+    onMoveLeft: () -> Unit,
+    onMoveRight: () -> Unit,
+) {
+    var bitmap by remember(sessionId, origIndex) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(sessionId, origIndex) {
+        bitmap = onLoadThumbnail(origIndex)
+    }
+
+    val borderColor = if (isSelected) RedPen else Hairline
+    val borderWidth = if (isSelected) 1.5.dp else 1.dp
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = PaperSurface),
+        border = BorderStroke(borderWidth, borderColor),
+        shape = RoundedCornerShape(Radii.Card),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Radii.Card))
+            .clickable { onToggleSelect() },
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // 缩略图区域
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.74f)
+                    .background(PaperSunken),
+                contentAlignment = Alignment.Center,
+            ) {
+                val bmp = bitmap
+                if (bmp != null && !bmp.isRecycled) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "第 ${displayPos + 1} 页缩略图",
+                        contentScale = ContentScale.Fit,
+                        colorFilter = if (isSelected) invertColorFilter else null,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    CircularProgressIndicator(
+                        color = InkTertiary,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+
+                // 右上角状态徽章
+                Surface(
+                    color = if (isSelected) RedPen else InkPrimary.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(Radii.Chip),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(Spacing.Xs),
+                ) {
+                    Text(
+                        text = if (isSelected) "反色" else "原样",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkOnDark,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
+
+            // 页码底栏
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.Sm, vertical = 6.dp),
+            ) {
+                Text(
+                    text = "第 ${displayPos + 1} 页",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = InkPrimary,
+                )
+                if (origIndex != displayPos) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "原 ${origIndex + 1}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkTertiary,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+
+                if (reorderMode) {
+                    IconButton(
+                        onClick = onMoveLeft,
+                        enabled = displayPos > 0,
+                        modifier = Modifier.size(26.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "前移一页",
+                            tint = if (displayPos > 0) InkPrimary else Hairline,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onMoveRight,
+                        enabled = displayPos < totalPages - 1,
+                        modifier = Modifier.size(26.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "后移一页",
+                            tint = if (displayPos < totalPages - 1) InkPrimary else Hairline,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) RedPen else Color.Transparent)
+                            .border(
+                                width = 1.dp,
+                                color = if (isSelected) RedPen else Hairline,
+                                shape = CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = InkOnDark,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfExportBottomBar(
+    state: PdfInverterUiState,
+    onExport: () -> Unit,
+    onSaveToDownloads: (ReadyPdf) -> Unit,
+    onShare: (ReadyPdf) -> Unit,
+) {
+    val context = LocalContext.current
+
+    Surface(
+        color = PaperSurface,
+        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, Hairline),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = Spacing.Lg, vertical = Spacing.Md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.Sm),
+        ) {
+            when (val export = state.exportState) {
+                is PdfExportState.Exporting -> {
+                    val progress = (export.done.toFloat() / export.total.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "正在无损处理页面 (${export.done}/${export.total})...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "${(progress * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = RedPen,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = RedPen,
+                        trackColor = PaperSunken,
+                    )
+                }
+
+                is PdfExportState.Ready -> {
+                    val ready = export.pdf
+                    val sizeText = remember(ready.size) {
+                        Formatter.formatShortFileSize(context, ready.size)
+                    }
+                    Text(
+                        text = "${ready.fileName} · $sizeText",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = InkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        OutlinedButton(
+                            onClick = { onSaveToDownloads(ready) },
+                            shape = RoundedCornerShape(Radii.Control),
+                            border = BorderStroke(1.dp, InkPrimary),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Download,
+                                contentDescription = null,
+                                tint = InkPrimary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(Spacing.Xs))
+                            Text("保存到下载", color = InkPrimary)
+                        }
+                        Button(
+                            onClick = { onShare(ready) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = InkPrimary,
+                                contentColor = InkOnDark,
+                            ),
+                            shape = RoundedCornerShape(Radii.Control),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(Spacing.Xs))
+                            Text("分享 PDF")
+                        }
+                    }
+                }
+
+                PdfExportState.Idle -> {
+                    val canExport = state.selectedPages.isNotEmpty() || state.isOrderModified
+                    Button(
+                        onClick = onExport,
+                        enabled = canExport,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = InkPrimary,
+                            contentColor = InkOnDark,
+                        ),
+                        shape = RoundedCornerShape(Radii.Control),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.InvertColors,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(Spacing.Sm))
+                        val label = when {
+                            state.selectedPages.isNotEmpty() ->
+                                "导出反色 PDF（已选 ${state.selectedPages.size} 页）"
+                            state.isOrderModified ->
+                                "导出重排后的 PDF"
+                            else ->
+                                "请先选择需要反色的页面"
+                        }
+                        Text(label)
+                    }
+                }
+            }
+        }
+    }
+}

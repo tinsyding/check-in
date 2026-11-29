@@ -50,9 +50,14 @@ object ShareUtil {
     }
 
     /**
-     * 调起安卓原生的“发送给”分享席卡 PDF 文件（可直接发至微信或无线打印机）
+     * 调起安卓原生的“发送给”分享 PDF 文件（可直接发至微信、QQ 或无线打印机）
      */
-    fun sharePdf(context: Context, pdfFile: File, title: String = "发送席卡 PDF") {
+    fun sharePdf(
+        context: Context,
+        pdfFile: File,
+        title: String = "发送席卡 PDF",
+        chooserTitle: String = "发送 PDF 给..."
+    ) {
         val authority = "${context.packageName}.fileprovider"
         val contentUri = FileProvider.getUriForFile(context, authority, pdfFile)
 
@@ -60,11 +65,14 @@ object ShareUtil {
             type = "application/pdf"
             putExtra(Intent.EXTRA_STREAM, contentUri)
             putExtra(Intent.EXTRA_SUBJECT, title)
+            clipData = android.content.ClipData.newRawUri("pdf", contentUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
 
-        val chooserIntent = Intent.createChooser(shareIntent, "发送席卡 PDF 给...")
-        chooserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val chooserIntent = Intent.createChooser(shareIntent, chooserTitle)
+        chooserIntent.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
         context.startActivity(chooserIntent)
     }
 }

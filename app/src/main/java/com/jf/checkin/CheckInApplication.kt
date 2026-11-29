@@ -5,6 +5,7 @@ import com.jf.checkin.data.repository.HistoryRepository
 import com.jf.checkin.data.repository.StudentRepository
 import com.jf.checkin.data.repository.UserPrefRepository
 import com.jf.checkin.logic.TmsReminderScheduler
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 
 class CheckInApplication : Application() {
 
@@ -19,6 +20,7 @@ class CheckInApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        PDFBoxResourceLoader.init(applicationContext)
         prefRepository = UserPrefRepository(this)
         studentRepository = StudentRepository(prefRepository)
         historyRepository = HistoryRepository(this)
