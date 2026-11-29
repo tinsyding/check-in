@@ -116,4 +116,18 @@ class PdfInverterEngineTest {
         assertEquals("board_inverted.pdf", buildInvertedPdfFileName("board.PDF"))
         assertTrue(buildInvertedPdfFileName("   ").endsWith("_inverted.pdf"))
     }
+
+    @Test
+    fun lutInvertAndWhitenMatchesDifferenceAndColorDodgeFormula() {
+        val pixels = intArrayOf(
+            0xFF000000.toInt(), // 纯黑 -> 反色纯白
+            0xFFFFFFFF.toInt(), // 纯白 -> 反色纯黑（ColorDodge 不变淡）
+            0xFF333333.toInt(), // 约 20% 灰底 (51) -> 反色 204，配合 whiten=0.20 漂白为 255
+        )
+        PdfInverterEngine.applyInvertAndWhitenPixels(pixels, WhitenColor(0.20f, 0.20f, 0.20f))
+
+        assertEquals(0xFFFFFFFF.toInt(), pixels[0])
+        assertEquals(0xFF000000.toInt(), pixels[1])
+        assertEquals(0xFFFFFFFF.toInt(), pixels[2])
+    }
 }

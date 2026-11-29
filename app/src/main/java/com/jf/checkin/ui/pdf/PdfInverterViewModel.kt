@@ -4,11 +4,12 @@ import android.app.Application
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.jf.checkin.logic.pdf.CompatQuality
 import com.jf.checkin.logic.pdf.PdfBackgroundAnalyzer
+import com.jf.checkin.logic.pdf.PdfDocumentMerger
 import com.jf.checkin.logic.pdf.PdfInverterEngine
 import com.jf.checkin.logic.pdf.PdfPageRangeParser
 import com.jf.checkin.logic.pdf.PdfThumbnailRenderer
@@ -36,6 +37,7 @@ data class ReadyPdf(
     val size: Long,
     val invertedCount: Int,
     val reordered: Boolean,
+    val compatMode: Boolean = false,
 )
 
 sealed interface PdfExportState {
@@ -57,6 +59,8 @@ data class PdfInverterUiState(
     val manualWhiten: Float = 0f,
     val autoWhitenColor: WhitenColor? = null,
     val detectedBgHex: String? = null,
+    val compatMode: Boolean = false,
+    val compatQuality: CompatQuality = CompatQuality.HD,
     val reorderMode: Boolean = false,
     val rangeInput: String = "",
     val rangeError: String? = null,
@@ -75,7 +79,7 @@ data class PdfInverterUiState(
 
 class PdfInverterViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val resolver = application.contentResolver
+    private val appContext = application.applicationContext
     private val cacheRoot = application.cacheDir
 
     private val _state = MutableStateFlow(PdfInverterUiState())
@@ -100,16 +104,21 @@ class PdfInverterViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun handleIncomingIntent(intent: Intent?) {
-        val uri = extractPdfUri(intent) ?: return
-        openPdfUri(uri)
+        val uris = extractIncomingUris(intent)
+        if (uris.isEmpty()) return
+        openFiles(uris)
     }
 
-    fun openPdfUri(uri: Uri) {
+    fun openFiles(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         loadJob?.cancel()
         analyzeJob?.cancel()
         exportJob?.cancel()
 
         val nextSession = ++sessionCounter
+        val prevCompatMode = _state.value.compatMode
+        val prevCompatQuality = _state.value.compatQuality
+
         loadJob = viewModelScope.launch {
             _state.update {
                 it.copy(
@@ -120,22 +129,19 @@ class PdfInverterViewModel(application: Application) : AndroidViewModel(applicat
             }
 
             try {
-                val (displayName, copiedFile) = withContext(Dispatchers.IO) {
-                    val name = queryDisplayName(uri) ?: "document.pdf"
+                val merged = withContext(Dispatchers.IO) {
                     val workDir = File(cacheRoot, WORK_DIR).apply { mkdirs() }
                     workDir.listFiles()?.forEach { it.delete() }
                     val target = File(workDir, "source_$nextSession.pdf")
-                    resolver.openInputStream(uri)?.use { input ->
-                        target.outputStream().use { out -> input.copyTo(out) }
-                    } ?: throw IllegalStateException("无法读取所选 PDF 文件")
-                    if (target.length() <= 0L) {
-                        throw IllegalStateException("所选 PDF 文件为空")
-                    }
-                    name to target
+                    PdfDocumentMerger.buildWorkingPdf(
+                        context = appContext,
+                        uris = uris,
+                        outputFile = target,
+                    )
                 }
 
                 val newRenderer = withContext(Dispatchers.IO) {
-                    PdfThumbnailRenderer.open(copiedFile)
+                    PdfThumbnailRenderer.open(merged.file)
                 }
 
                 if (!isActive) {
@@ -146,12 +152,12 @@ class PdfInverterViewModel(application: Application) : AndroidViewModel(applicat
                 val pageCount = newRenderer.pageCount
                 if (pageCount <= 0) {
                     newRenderer.close()
-                    throw IllegalStateException("该 PDF 不包含任何页面")
+                    throw IllegalStateException("该文件不包含任何有效页面")
                 }
 
                 renderer?.close()
                 renderer = newRenderer
-                sourceFile = copiedFile
+                sourceFile = merged.file
                 detectedDarkPages = null
                 detectedBgColor = null
                 userTouchedSelection = false
@@ -164,21 +170,28 @@ class PdfInverterViewModel(application: Application) : AndroidViewModel(applicat
                 _state.value = PdfInverterUiState(
                     documentSessionId = nextSession,
                     isLoadingDocument = false,
-                    fileName = displayName,
-                    fileSize = copiedFile.length(),
+                    fileName = merged.displayName,
+                    fileSize = merged.size,
                     totalPages = pageCount,
                     pageOrder = initialOrder,
                     selectedPages = initialSelected,
+                    compatMode = prevCompatMode,
+                    compatQuality = prevCompatQuality,
                 )
 
                 startAutoAnalyze(nextSession, force = false)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
+                val errText = if (error is IllegalArgumentException && !error.message.isNullOrBlank()) {
+                    error.message!!
+                } else {
+                    "无法解析所选文件，请确认 PDF 未损坏/未加密或图片格式有效"
+                }
                 _state.update {
                     it.copy(
                         isLoadingDocument = false,
-                        message = "无法解析该 PDF 文件，请确认文件未损坏或未加密",
+                        message = errText,
                     )
                 }
             }
@@ -408,20 +421,50 @@ class PdfInverterViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun setCompatMode(enabled: Boolean) {
+        _state.update { current ->
+            if (current.compatMode == enabled) {
+                current
+            } else {
+                current.copy(
+                    compatMode = enabled,
+                    exportState = resetReadyState(current.exportState),
+                )
+            }
+        }
+    }
+
+    fun setCompatQuality(quality: CompatQuality) {
+        _state.update { current ->
+            if (current.compatQuality == quality) {
+                current
+            } else {
+                current.copy(
+                    compatQuality = quality,
+                    exportState = resetReadyState(current.exportState),
+                )
+            }
+        }
+    }
+
     fun exportPdf() {
         val input = sourceFile ?: return
         val snapshot = _state.value
         if (!snapshot.hasDocument || snapshot.exportState is PdfExportState.Exporting) return
 
         val reordered = snapshot.isOrderModified
-        if (snapshot.selectedPages.isEmpty() && !reordered) {
+        if (snapshot.selectedPages.isEmpty() && !reordered && !snapshot.compatMode) {
             _state.update { it.copy(message = "请至少选择 1 页进行反色或调整页面顺序") }
             return
         }
 
         exportJob?.cancel()
         exportJob = viewModelScope.launch {
-            val totalWork = snapshot.selectedPages.size.coerceAtLeast(1)
+            val totalWork = if (snapshot.compatMode) {
+                snapshot.totalPages.coerceAtLeast(1)
+            } else {
+                snapshot.selectedPages.size.coerceAtLeast(1)
+            }
             _state.update {
                 it.copy(
                     exportState = PdfExportState.Exporting(done = 0, total = totalWork),
@@ -436,15 +479,7 @@ class PdfInverterViewModel(application: Application) : AndroidViewModel(applicat
 
             try {
                 withContext(Dispatchers.IO) {
-                    PdfInverterEngine.invert(
-                        inputFile = input,
-                        outputFile = outputFile,
-                        options = PdfInverterEngine.Options(
-                            selectedPages = snapshot.selectedPages,
-                            whitenColor = snapshot.activeWhitenColor,
-                            pageOrder = if (reordered) snapshot.pageOrder else null,
-                        ),
-                    ) { done, total ->
+                    val progressHandler: (Int, Int) -> Unit = { done, total ->
                         _state.update { current ->
                             if (current.exportState is PdfExportState.Exporting) {
                                 current.copy(exportState = PdfExportState.Exporting(done, total))
@@ -452,6 +487,31 @@ class PdfInverterViewModel(application: Application) : AndroidViewModel(applicat
                                 current
                             }
                         }
+                    }
+
+                    if (snapshot.compatMode) {
+                        PdfInverterEngine.exportFlattened(
+                            inputFile = input,
+                            outputFile = outputFile,
+                            options = PdfInverterEngine.FlattenOptions(
+                                selectedPages = snapshot.selectedPages,
+                                whitenColor = snapshot.activeWhitenColor,
+                                pageOrder = if (reordered) snapshot.pageOrder else null,
+                                dpi = snapshot.compatQuality.dpi,
+                            ),
+                            onProgress = progressHandler,
+                        )
+                    } else {
+                        PdfInverterEngine.invert(
+                            inputFile = input,
+                            outputFile = outputFile,
+                            options = PdfInverterEngine.Options(
+                                selectedPages = snapshot.selectedPages,
+                                whitenColor = snapshot.activeWhitenColor,
+                                pageOrder = if (reordered) snapshot.pageOrder else null,
+                            ),
+                            onProgress = progressHandler,
+                        )
                     }
                 }
 
@@ -466,8 +526,11 @@ class PdfInverterViewModel(application: Application) : AndroidViewModel(applicat
                     size = outputFile.length(),
                     invertedCount = snapshot.selectedPages.size,
                     reordered = reordered,
+                    compatMode = snapshot.compatMode,
                 )
                 val summaryMsg = when {
+                    ready.compatMode ->
+                        "已导出兼容模式 PDF（${snapshot.compatQuality.label} ${snapshot.compatQuality.dpi} DPI）"
                     ready.invertedCount > 0 && ready.reordered ->
                         "已导出：反色 ${ready.invertedCount} 页并更新页面顺序"
                     ready.reordered ->
@@ -601,29 +664,35 @@ class PdfInverterViewModel(application: Application) : AndroidViewModel(applicat
         return if (current is PdfExportState.Ready) PdfExportState.Idle else current
     }
 
-    private fun extractPdfUri(intent: Intent?): Uri? {
-        if (intent == null) return null
-        return when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data
+    private fun extractIncomingUris(intent: Intent?): List<Uri> {
+        if (intent == null) return emptyList()
+        val result = linkedSetOf<Uri>()
+        when (intent.action) {
+            Intent.ACTION_VIEW -> {
+                intent.data?.let { result.add(it) }
+            }
             Intent.ACTION_SEND -> {
                 IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-                    ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
-            }
-            else -> null
-        }
-    }
-
-    private fun queryDisplayName(uri: Uri): String? {
-        return runCatching {
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0) cursor.getString(idx)?.takeIf { it.isNotBlank() } else null
-                } else {
-                    null
+                    ?.let { result.add(it) }
+                val clip = intent.clipData
+                if (clip != null) {
+                    for (i in 0 until clip.itemCount) {
+                        clip.getItemAt(i)?.uri?.let { result.add(it) }
+                    }
                 }
             }
-        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    ?.forEach { if (it != null) result.add(it) }
+                val clip = intent.clipData
+                if (clip != null) {
+                    for (i in 0 until clip.itemCount) {
+                        clip.getItemAt(i)?.uri?.let { result.add(it) }
+                    }
+                }
+            }
+        }
+        return result.toList()
     }
 
     private fun clearDirectory(dirName: String) {

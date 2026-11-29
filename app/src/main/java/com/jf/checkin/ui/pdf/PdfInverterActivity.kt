@@ -33,7 +33,7 @@ class PdfInverterActivity : ComponentActivity() {
 
                 PdfInverterScreen(
                     state = state,
-                    onPickPdf = viewModel::openPdfUri,
+                    onPickFiles = viewModel::openFiles,
                     onLoadThumbnail = viewModel::loadThumbnail,
                     onTogglePage = viewModel::togglePageSelection,
                     onSmartSelect = viewModel::smartSelect,
@@ -50,6 +50,8 @@ class PdfInverterActivity : ComponentActivity() {
                     onManualWhitenChange = viewModel::setManualWhiten,
                     onAutoDetectBg = viewModel::autoDetectBackground,
                     onResetWhiten = viewModel::resetWhiten,
+                    onCompatModeChange = viewModel::setCompatMode,
+                    onCompatQualityChange = viewModel::setCompatQuality,
                     onExport = viewModel::exportPdf,
                     onShowMessage = viewModel::showMessage,
                     onMessageShown = viewModel::dismissMessage,
