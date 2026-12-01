@@ -10,19 +10,34 @@ import java.net.URLEncoder
 class JfCsvException(message: String) : Exception(message)
 
 /**
- * 直接走 HTTP 完成 JF 系统的三步：
+ * 直接走 HTTP 完成 JF 系统的登录、学期解析与 CSV 导出：
  * 1. 打开登录页并取 CSRF
  * 2. 提交账号密码
- * 3. 下载 /students/all/export/ 的 CSV
+ * 3. 打开 /students/all/ 解析可选学期（prefix）与上课形式（forms）
+ * 4. 按选定学期与全部 forms 下载 /students/all/export/ 的 CSV
  *
  * 不依赖 WebView，失败时调用方仍可回退到网页版手动操作。
  */
 object JfCsvClient {
 
+    data class JfTerm(
+        val value: String,
+        val label: String,
+        val isDefault: Boolean = false,
+    )
+
+    class JfSession internal constructor(
+        internal val jar: CookieJar,
+        val terms: List<JfTerm>,
+        val forms: List<String>,
+    )
+
     private const val BASE = "https://jf-alpha.com"
     private const val LOGIN_URL = "$BASE/accounts/login/?next=/dashboard/"
-    private const val EXPORT_URL = "$BASE/students/all/export/?"
+    private const val EXPORT_URL = "$BASE/students/all/export/"
     private const val STUDENTS_URL = "$BASE/students/all/"
+
+    private val DEFAULT_FORMS = listOf("α1", "β1", "β2", "β3", "β4")
 
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
@@ -33,8 +48,17 @@ object JfCsvClient {
         RegexOption.IGNORE_CASE
     )
     private val valueRegex = Regex("value=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+    private val termButtonRegex = Regex(
+        "<button([^>]*data-dim=\"prefix\"[^>]*)>(.*?)</button>",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+    )
+    private val dataValRegex = Regex("data-val=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+    private val formInputRegex = Regex(
+        "<input[^>]*name=\"forms\"[^>]*>",
+        RegexOption.IGNORE_CASE
+    )
 
-    suspend fun downloadCsv(username: String, password: String): String =
+    suspend fun loginAndFetchTerms(username: String, password: String): JfSession =
         withContext(Dispatchers.IO) {
             val user = username.trim()
             if (user.isBlank() || password.isBlank()) {
@@ -72,12 +96,39 @@ object JfCsvClient {
                 throw JfCsvException("登录失败（${loginResult.code}）")
             }
 
-            val export = request(
-                url = EXPORT_URL,
+            val studentsPage = request(
+                url = STUDENTS_URL,
                 method = "GET",
                 body = null,
                 jar = jar,
-                referer = STUDENTS_URL,
+                referer = "$BASE/dashboard/",
+            )
+            if (studentsPage.code != 200) {
+                throw JfCsvException("无法打开学员名单页（${studentsPage.code}）")
+            }
+            if (studentsPage.body.contains("/accounts/login/") &&
+                studentsPage.body.contains("name=\"password\"")
+            ) {
+                throw JfCsvException("登录状态失效")
+            }
+
+            val terms = extractTerms(studentsPage.body)
+            val forms = extractForms(studentsPage.body).ifEmpty { DEFAULT_FORMS }
+            JfSession(jar = jar, terms = terms, forms = forms)
+        }
+
+    suspend fun downloadCsv(session: JfSession, prefix: String?): String =
+        withContext(Dispatchers.IO) {
+            val query = buildExportQuery(prefix, session.forms)
+            val exportUrl = "$EXPORT_URL?$query"
+            val refererUrl = "$STUDENTS_URL?$query"
+
+            val export = request(
+                url = exportUrl,
+                method = "GET",
+                body = null,
+                jar = session.jar,
+                referer = refererUrl,
             )
             if (export.code != 200) {
                 throw JfCsvException("下载名单失败（${export.code}）")
@@ -94,6 +145,61 @@ object JfCsvClient {
             if (csv.isBlank()) throw JfCsvException("CSV 内容为空")
             csv
         }
+
+    suspend fun downloadCsv(username: String, password: String, prefix: String? = null): String {
+        val session = loginAndFetchTerms(username, password)
+        val effectivePrefix = prefix ?: session.terms.firstOrNull { it.isDefault }?.value
+            ?: session.terms.firstOrNull()?.value
+        return downloadCsv(session, effectivePrefix)
+    }
+
+    internal fun extractTerms(html: String): List<JfTerm> {
+        val result = mutableListOf<JfTerm>()
+        val seen = mutableSetOf<String>()
+        for (match in termButtonRegex.findAll(html)) {
+            val attrs = match.groupValues[1]
+            val value = dataValRegex.find(attrs)?.groupValues?.get(1)?.trim().orEmpty()
+            if (value.isBlank() || !seen.add(value)) continue
+            val label = match.groupValues[2]
+                .replace(Regex("<[^>]+>"), "")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+                .ifBlank { value }
+            val isDefault = attrs.contains("active", ignoreCase = true)
+            result.add(JfTerm(value = value, label = label, isDefault = isDefault))
+        }
+        return result
+    }
+
+    internal fun extractForms(html: String): List<String> {
+        val result = mutableListOf<String>()
+        val seen = mutableSetOf<String>()
+        for (match in formInputRegex.findAll(html)) {
+            val value = valueRegex.find(match.value)?.groupValues?.get(1)?.trim().orEmpty()
+            if (value.isNotBlank() && seen.add(value)) {
+                result.add(value)
+            }
+        }
+        return result
+    }
+
+    internal fun buildExportQuery(prefix: String?, forms: List<String>): String {
+        val params = mutableListOf<String>()
+        if (!prefix.isNullOrBlank()) {
+            params.add("prefix=${encode(prefix.trim())}")
+        }
+        params.add("campus=")
+        params.add("grade=")
+        params.add("subject=")
+        params.add("level=")
+        for (f in forms) {
+            if (f.isNotBlank()) {
+                params.add("forms=${encode(f)}")
+            }
+        }
+        params.add("name=")
+        return params.joinToString("&")
+    }
 
     private fun extractCsrf(html: String): String? {
         val tag = csrfInputRegex.find(html)?.value ?: return null
@@ -184,7 +290,7 @@ object JfCsvClient {
     )
 
     /** 只服务 jf-alpha.com，不处理 Domain/Path，够用且不会串站。 */
-    private class CookieJar {
+    internal class CookieJar {
         private val cookies = linkedMapOf<String, String>()
 
         fun header(): String = cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }

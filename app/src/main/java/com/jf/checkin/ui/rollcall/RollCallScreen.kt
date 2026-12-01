@@ -565,12 +565,49 @@ fun RollCallScreen(
         }
     )
 
-    // 自动下载名单时的全屏提示
-    if (csvImportState is CsvImportState.Loading) {
-        TmsBusyDialog(
-            title = "正在下载最新名单",
-            message = "正在登录 JF 系统并获取 CSV，请稍候…"
-        )
+    // 自动下载名单时的全屏提示与学期选择弹窗
+    when (val importState = csvImportState) {
+        is CsvImportState.Loading -> {
+            TmsBusyDialog(
+                title = "正在下载最新名单",
+                message = importState.message
+            )
+        }
+
+        is CsvImportState.SelectingTerm -> {
+            AlertDialog(
+                onDismissRequest = { viewModel.clearCsvImportState() },
+                title = { Text("选择导入学期") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "请选择要从 JF 系统拉取学生名单的学期：",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkSecondary
+                        )
+                        importState.terms.forEach { term ->
+                            OutlinedButton(
+                                onClick = { viewModel.confirmImportTerm(term) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = term.label,
+                                    color = InkPrimary
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { viewModel.clearCsvImportState() }) {
+                        Text("取消", color = InkSecondary)
+                    }
+                }
+            )
+        }
+
+        else -> Unit
     }
 
     // 点击预约考勤条弹出的详情与取消弹窗

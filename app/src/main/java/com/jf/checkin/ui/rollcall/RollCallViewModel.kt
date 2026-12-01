@@ -67,7 +67,8 @@ sealed interface TmsCheckState {
 
 sealed interface CsvImportState {
     data object Idle : CsvImportState
-    data object Loading : CsvImportState
+    data class Loading(val message: String = "正在登录 JF 系统并获取学期列表…") : CsvImportState
+    data class SelectingTerm(val terms: List<JfCsvClient.JfTerm>) : CsvImportState
     data class Success(val offlineCount: Int, val onlineCount: Int) : CsvImportState
     data class Error(val message: String) : CsvImportState
 }
@@ -580,8 +581,11 @@ class RollCallViewModel(
     fun hasJfCredentials(): Boolean =
         prefRepository.username.isNotBlank() && prefRepository.password.isNotBlank()
 
+    private var pendingJfSession: JfCsvClient.JfSession? = null
+
     /**
-     * 配置过网页账号密码时，直接登录 JF 系统并下载 all_students.csv。
+     * 配置过网页账号密码时，直接登录 JF 系统并获取可选学期列表；
+     * 若网站存在学期筛选则弹出给用户选择，否则直接下载 CSV。
      * 失败后由界面回退到网页版，仍可手动导出。
      */
     fun autoImportCsvFromJf() {
@@ -595,19 +599,20 @@ class RollCallViewModel(
         }
 
         viewModelScope.launch {
-            _csvImportState.value = CsvImportState.Loading
+            pendingJfSession = null
+            _csvImportState.value = CsvImportState.Loading("正在登录 JF 系统并获取学期列表…")
             try {
-                val csv = JfCsvClient.downloadCsv(user, pass)
-                studentRepository.loadFromCsv(csv)
-                val imported = studentRepository.students.value
-                val offline = imported.count { StudentCsvParser.isOfflineStudent(it) }
-                _csvImportState.value = CsvImportState.Success(
-                    offlineCount = offline,
-                    onlineCount = imported.size - offline
-                )
+                val session = JfCsvClient.loginAndFetchTerms(user, pass)
+                if (session.terms.isNotEmpty()) {
+                    pendingJfSession = session
+                    _csvImportState.value = CsvImportState.SelectingTerm(session.terms)
+                } else {
+                    downloadAndApplyCsv(session, null)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                pendingJfSession = null
                 _csvImportState.value = CsvImportState.Error(
                     error.message?.takeIf { it.isNotBlank() } ?: "未知错误"
                 )
@@ -615,7 +620,44 @@ class RollCallViewModel(
         }
     }
 
+    /** 用户选定学期后，复用已登录会话下载该学期的全量 CSV。 */
+    fun confirmImportTerm(term: JfCsvClient.JfTerm) {
+        if (_csvImportState.value is CsvImportState.Loading) return
+        val session = pendingJfSession
+        if (session == null) {
+            _csvImportState.value = CsvImportState.Error("登录会话已过期，请重试")
+            return
+        }
+
+        viewModelScope.launch {
+            _csvImportState.value = CsvImportState.Loading("正在下载 ${term.label} 名单…")
+            try {
+                downloadAndApplyCsv(session, term.value)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                pendingJfSession = null
+                _csvImportState.value = CsvImportState.Error(
+                    error.message?.takeIf { it.isNotBlank() } ?: "未知错误"
+                )
+            }
+        }
+    }
+
+    private suspend fun downloadAndApplyCsv(session: JfCsvClient.JfSession, prefix: String?) {
+        val csv = JfCsvClient.downloadCsv(session, prefix)
+        pendingJfSession = null
+        studentRepository.loadFromCsv(csv)
+        val imported = studentRepository.students.value
+        val offline = imported.count { StudentCsvParser.isOfflineStudent(it) }
+        _csvImportState.value = CsvImportState.Success(
+            offlineCount = offline,
+            onlineCount = imported.size - offline
+        )
+    }
+
     fun clearCsvImportState() {
+        pendingJfSession = null
         _csvImportState.value = CsvImportState.Idle
     }
 
