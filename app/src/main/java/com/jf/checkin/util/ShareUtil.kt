@@ -75,4 +75,40 @@ object ShareUtil {
         )
         context.startActivity(chooserIntent)
     }
+
+    /**
+     * 分享单个或多个 PDF 文件（兼容单文件 ACTION_SEND 与多文件 ACTION_SEND_MULTIPLE）。
+     */
+    fun sharePdfs(
+        context: Context,
+        pdfFiles: List<File>,
+        chooserTitle: String = "分享 PDF"
+    ) {
+        if (pdfFiles.isEmpty()) return
+        if (pdfFiles.size == 1) {
+            sharePdf(context, pdfFiles[0], title = pdfFiles[0].name, chooserTitle = chooserTitle)
+            return
+        }
+        val authority = "${context.packageName}.fileprovider"
+        val uris = ArrayList(pdfFiles.map { FileProvider.getUriForFile(context, authority, it) })
+        val clip = android.content.ClipData.newRawUri("pdf", uris[0]).apply {
+            for (i in 1 until uris.size) {
+                addItem(android.content.ClipData.Item(uris[i]))
+            }
+        }
+        val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "application/pdf"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            clipData = clip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooserIntent = Intent.createChooser(shareIntent, chooserTitle).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            context.startActivity(chooserIntent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            android.widget.Toast.makeText(context, "未找到可分享 PDF 的应用", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
 }

@@ -55,9 +55,11 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Widgets
 import com.jf.checkin.data.parser.StudentCsvParser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -146,7 +148,8 @@ fun RollCallScreen(
     viewModel: RollCallViewModel,
     onNavigateToBrowser: () -> Unit,
     onNavigateToSettings: () -> Unit,
-    onNavigateToHistory: () -> Unit
+    onNavigateToHistory: () -> Unit,
+    onNavigateToAiwen: () -> Unit
 ) {
     val context = LocalContext.current
     val classList by viewModel.classList.collectAsState()
@@ -317,25 +320,64 @@ fun RollCallScreen(
                         tint = InkSecondary
                     )
                 }
-                // 图片打包
-                IconButton(onClick = {
-                    context.startActivity(Intent(context, ZipActivity::class.java))
-                }) {
-                    Icon(
-                        imageVector = Icons.Default.FolderZip,
-                        contentDescription = "图片打包",
-                        tint = InkSecondary
-                    )
-                }
-                // PDF 无损反色
-                IconButton(onClick = {
-                    context.startActivity(Intent(context, PdfInverterActivity::class.java))
-                }) {
-                    Icon(
-                        imageVector = Icons.Default.InvertColors,
-                        contentDescription = "PDF 反色",
-                        tint = InkSecondary
-                    )
+                // 工具箱：收纳爱问云课堂、PDF 无损反色、图片打包
+                var showToolboxMenu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { showToolboxMenu = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Widgets,
+                            contentDescription = "工具箱",
+                            tint = InkSecondary
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showToolboxMenu,
+                        onDismissRequest = { showToolboxMenu = false },
+                        containerColor = PaperSurface
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("爱问云课堂", color = InkPrimary) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.School,
+                                    contentDescription = null,
+                                    tint = InkSecondary
+                                )
+                            },
+                            onClick = {
+                                showToolboxMenu = false
+                                onNavigateToAiwen()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("PDF 无损反色", color = InkPrimary) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.InvertColors,
+                                    contentDescription = null,
+                                    tint = InkSecondary
+                                )
+                            },
+                            onClick = {
+                                showToolboxMenu = false
+                                context.startActivity(Intent(context, PdfInverterActivity::class.java))
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("图片打包", color = InkPrimary) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.FolderZip,
+                                    contentDescription = null,
+                                    tint = InkSecondary
+                                )
+                            },
+                            onClick = {
+                                showToolboxMenu = false
+                                context.startActivity(Intent(context, ZipActivity::class.java))
+                            }
+                        )
+                    }
                 }
                 // 历史记录
                 IconButton(onClick = onNavigateToHistory) {

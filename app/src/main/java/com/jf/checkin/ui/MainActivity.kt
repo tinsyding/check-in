@@ -20,6 +20,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.jf.checkin.CheckInApplication
+import com.jf.checkin.ui.aiwen.AiwenScreen
+import com.jf.checkin.ui.aiwen.AiwenViewModel
 import com.jf.checkin.ui.history.HistoryScreen
 import com.jf.checkin.ui.rollcall.RollCallScreen
 import com.jf.checkin.ui.rollcall.RollCallViewModel
@@ -49,6 +51,8 @@ class MainActivity : ComponentActivity() {
         val studentRepo = app.studentRepository
         val prefRepo = app.prefRepository
         val historyRepo = app.historyRepository
+        val aiwenVault = app.aiwenCredentialVault
+        val aiwenClient = app.aiwenClassroomClient
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             prefRepo.tmsDailyReminderEnabled &&
@@ -67,10 +71,17 @@ class MainActivity : ComponentActivity() {
         val viewModelFactory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return RollCallViewModel(studentRepo, prefRepo, historyRepo) as T
+                return when {
+                    modelClass.isAssignableFrom(RollCallViewModel::class.java) ->
+                        RollCallViewModel(studentRepo, prefRepo, historyRepo) as T
+                    modelClass.isAssignableFrom(AiwenViewModel::class.java) ->
+                        AiwenViewModel(app, aiwenVault, aiwenClient) as T
+                    else -> throw IllegalArgumentException("Unknown ViewModel: ${modelClass.name}")
+                }
             }
         }
         val rollCallViewModel = ViewModelProvider(this, viewModelFactory)[RollCallViewModel::class.java]
+        val aiwenViewModel = ViewModelProvider(this, viewModelFactory)[AiwenViewModel::class.java]
 
         setContent {
             JFCheckInTheme {
@@ -86,7 +97,15 @@ class MainActivity : ComponentActivity() {
                                 viewModel = rollCallViewModel,
                                 onNavigateToBrowser = { navController.navigate("browser") },
                                 onNavigateToSettings = { navController.navigate("settings") },
-                                onNavigateToHistory = { navController.navigate("history") }
+                                onNavigateToHistory = { navController.navigate("history") },
+                                onNavigateToAiwen = { navController.navigate("aiwen") }
+                            )
+                        }
+                        composable("aiwen") {
+                            AiwenScreen(
+                                viewModel = aiwenViewModel,
+                                onNavigateBack = { navController.popBackStack() },
+                                onNavigateToSettings = { navController.navigate("settings") }
                             )
                         }
                         composable("history") {
@@ -115,6 +134,8 @@ class MainActivity : ComponentActivity() {
                             SettingsScreen(
                                 prefRepository = prefRepo,
                                 studentRepository = studentRepo,
+                                aiwenCredentialVault = aiwenVault,
+                                onAiwenCredentialsChanged = { aiwenClient.clearSession() },
                                 onNavigateBack = { navController.popBackStack() }
                             )
                         }
