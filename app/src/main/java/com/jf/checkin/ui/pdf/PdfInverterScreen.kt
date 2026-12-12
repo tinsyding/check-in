@@ -14,6 +14,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
@@ -80,6 +84,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,13 +92,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import com.jf.checkin.logic.pdf.CompatQuality
 import com.jf.checkin.logic.pdf.WhitenColor
@@ -114,6 +124,8 @@ import com.jf.checkin.ui.theme.Sizes
 import com.jf.checkin.ui.theme.Spacing
 import com.jf.checkin.util.ShareUtil
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -147,8 +159,43 @@ fun PdfInverterScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val gridState = rememberLazyGridState()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val dragState = rememberPdfGridDragState(
+        gridState = gridState,
+        onMovePage = onMovePage,
+        haptic = haptic,
+    )
+    val latestPageOrder by rememberUpdatedState(state.pageOrder)
     var controlsExpanded by remember { mutableStateOf(true) }
     var pendingSavePdf by remember { mutableStateOf<ReadyPdf?>(null) }
+
+    LaunchedEffect(state.documentSessionId) {
+        dragState.onDragEndOrCancel()
+    }
+
+    LaunchedEffect(dragState.draggingKey) {
+        if (dragState.draggingKey == null) return@LaunchedEffect
+        val edgeThresholdPx = with(density) { 64.dp.toPx() }
+        val maxSpeedPx = with(density) { 16.dp.toPx() }
+        while (isActive && dragState.isDragging) {
+            val viewportHeight = gridState.layoutInfo.viewportSize.height
+            val delta = computeEdgeAutoScrollDelta(
+                pointerY = dragState.pointerInViewport.y,
+                viewportHeight = viewportHeight,
+                edgeThresholdPx = edgeThresholdPx,
+                maxSpeedPx = maxSpeedPx,
+            )
+            if (delta != 0f) {
+                val scrolled = gridState.scrollBy(delta)
+                if (scrolled != 0f) {
+                    dragState.checkAndSwapIfNeeded()
+                }
+            }
+            delay(16L)
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
@@ -332,15 +379,39 @@ fun PdfInverterScreen(
                             )
                         }
 
+                        if (state.reorderMode) {
+                            HorizontalDivider(color = Hairline)
+                            ReorderHintStrip(
+                                isOrderModified = state.isOrderModified,
+                                onResetOrder = onResetOrder,
+                                onDone = { onToggleReorderMode(false) },
+                            )
+                        }
+
                         HorizontalDivider(color = Hairline)
 
-                        // 页面缩略图网格
+                        // 页面缩略图网格（支持长按任意卡片拖拽排序，接近上下边缘自动滚动）
                         LazyVerticalGrid(
+                            state = gridState,
                             columns = GridCells.Adaptive(minSize = 152.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
-                            contentPadding = PaddingValues(Spacing.Md),
+                                .weight(1f)
+                                .padding(horizontal = Spacing.Md)
+                                .pointerInput(state.documentSessionId) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { startOffset ->
+                                            dragState.onDragStart(startOffset, latestPageOrder)
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            dragState.onDragBy(dragAmount)
+                                        },
+                                        onDragEnd = { dragState.onDragEndOrCancel() },
+                                        onDragCancel = { dragState.onDragEndOrCancel() },
+                                    )
+                                },
+                            contentPadding = PaddingValues(vertical = Spacing.Md),
                             horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
                             verticalArrangement = Arrangement.spacedBy(Spacing.Sm),
                         ) {
@@ -348,13 +419,32 @@ fun PdfInverterScreen(
                                 items = state.pageOrder,
                                 key = { _, origIndex -> "${state.documentSessionId}_$origIndex" },
                             ) { displayPos, origIndex ->
+                                val itemKey = "${state.documentSessionId}_$origIndex"
+                                val isDragging = dragState.draggingKey == itemKey
+                                val itemModifier = if (isDragging) {
+                                    Modifier
+                                        .zIndex(1f)
+                                        .graphicsLayer {
+                                            val translation = dragState.translationFor(itemKey)
+                                            translationX = translation.x
+                                            translationY = translation.y
+                                            scaleX = 1.04f
+                                            scaleY = 1.04f
+                                            shadowElevation = 10.dp.toPx()
+                                            shape = RoundedCornerShape(Radii.Card)
+                                        }
+                                } else {
+                                    Modifier.animateItem()
+                                }
                                 PdfPageCard(
+                                    modifier = itemModifier,
                                     sessionId = state.documentSessionId,
                                     displayPos = displayPos,
                                     origIndex = origIndex,
                                     totalPages = state.totalPages,
                                     isSelected = origIndex in state.selectedPages,
                                     reorderMode = state.reorderMode,
+                                    isDragging = isDragging,
                                     invertColorFilter = invertColorFilter,
                                     onLoadThumbnail = onLoadThumbnail,
                                     onToggleSelect = { onTogglePage(origIndex) },
@@ -476,10 +566,13 @@ private fun PdfHeaderStrip(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(Spacing.Xs))
-                    val summary = if (state.isAnalyzing) {
-                        "正在识别暗底页面 ${state.analyzeScanned} / ${state.totalPages}"
-                    } else {
-                        "已选 ${state.selectedPages.size} / ${state.totalPages} 页反色 · $sizeText"
+                    val summary = when {
+                        state.isAnalyzing ->
+                            "正在识别暗底页面 ${state.analyzeScanned} / ${state.totalPages}"
+                        state.totalPages > 1 ->
+                            "已选 ${state.selectedPages.size} / ${state.totalPages} 页 · $sizeText · 长按可拖排"
+                        else ->
+                            "已选 ${state.selectedPages.size} / ${state.totalPages} 页反色 · $sizeText"
                     }
                     Text(
                         text = summary,
@@ -820,13 +913,62 @@ private fun WhitenSwatchBadge(
 }
 
 @Composable
+private fun ReorderHintStrip(
+    isOrderModified: Boolean,
+    onResetOrder: () -> Unit,
+    onDone: () -> Unit,
+) {
+    Surface(
+        color = PaperSunken,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.Lg, vertical = Spacing.Xs),
+        ) {
+            Icon(
+                imageVector = Icons.Default.DragIndicator,
+                contentDescription = null,
+                tint = InkSecondary,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(Spacing.Xs))
+            Text(
+                text = "长按卡片拖动排序，或点箭头微调",
+                style = MaterialTheme.typography.labelSmall,
+                color = InkSecondary,
+                modifier = Modifier.weight(1f),
+            )
+            if (isOrderModified) {
+                TextButton(
+                    onClick = onResetOrder,
+                    contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 0.dp),
+                ) {
+                    Text("重置", style = MaterialTheme.typography.labelMedium, color = InkSecondary)
+                }
+            }
+            TextButton(
+                onClick = onDone,
+                contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 0.dp),
+            ) {
+                Text("完成", style = MaterialTheme.typography.labelMedium, color = InkPrimary)
+            }
+        }
+    }
+}
+
+@Composable
 private fun PdfPageCard(
+    modifier: Modifier = Modifier,
     sessionId: Int,
     displayPos: Int,
     origIndex: Int,
     totalPages: Int,
     isSelected: Boolean,
     reorderMode: Boolean,
+    isDragging: Boolean = false,
     invertColorFilter: ColorFilter,
     onLoadThumbnail: suspend (Int) -> Bitmap?,
     onToggleSelect: () -> Unit,
@@ -839,18 +981,26 @@ private fun PdfPageCard(
         bitmap = onLoadThumbnail(origIndex)
     }
 
-    val borderColor = if (isSelected) RedPen else Hairline
-    val borderWidth = if (isSelected) 1.5.dp else 1.dp
+    val borderColor = when {
+        isDragging -> InkPrimary
+        isSelected -> RedPen
+        else -> Hairline
+    }
+    val borderWidth = when {
+        isDragging -> 2.dp
+        isSelected -> 1.5.dp
+        else -> 1.dp
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = PaperSurface),
         border = BorderStroke(borderWidth, borderColor),
         shape = RoundedCornerShape(Radii.Card),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = Modifier
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isDragging) 8.dp else 0.dp),
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Radii.Card))
-            .clickable { onToggleSelect() },
+            .clickable(enabled = !isDragging) { onToggleSelect() },
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // 缩略图区域
@@ -886,6 +1036,15 @@ private fun PdfPageCard(
                     .fillMaxWidth()
                     .padding(horizontal = Spacing.Sm, vertical = Spacing.Sm),
             ) {
+                if (reorderMode || isDragging) {
+                    Icon(
+                        imageVector = Icons.Default.DragIndicator,
+                        contentDescription = "长按拖动排序",
+                        tint = if (isDragging) InkPrimary else InkTertiary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(2.dp))
+                }
                 Text(
                     text = "第 ${displayPos + 1} 页",
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
