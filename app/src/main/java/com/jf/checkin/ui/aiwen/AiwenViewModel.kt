@@ -8,6 +8,7 @@ import android.util.LruCache
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jf.checkin.data.remote.AiwenClassroomClient
+import com.jf.checkin.data.remote.AiwenClassroomClient.CloudItem
 import com.jf.checkin.data.remote.AiwenClassroomClient.Lesson
 import com.jf.checkin.data.remote.AiwenClassroomClient.SessionInfo
 import com.jf.checkin.data.remote.AiwenCoverStore
@@ -15,6 +16,9 @@ import com.jf.checkin.data.repository.AiwenCredentialVault
 import com.jf.checkin.logic.aiwen.AiwenBoardPdfBuilder
 import com.jf.checkin.logic.aiwen.AiwenBoardPdfBuilder.BoardTypeSelection
 import com.jf.checkin.logic.aiwen.AiwenBoardPdfBuilder.ExportedBoardPdf
+import com.jf.checkin.logic.aiwen.AiwenCloudFileHelper
+import com.jf.checkin.logic.aiwen.AiwenCloudFileHelper.DownloadedCloudFile
+import com.jf.checkin.logic.aiwen.AiwenCloudFileHelper.PickedLocalFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,6 +38,56 @@ import java.time.ZoneId
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+
+enum class AiwenTab(val label: String) {
+    HISTORY("历史课堂"),
+    MINI("个人微课"),
+    CLOUD("个人云盘")
+}
+
+data class DirBreadcrumb(
+    val dirId: String,
+    val name: String
+)
+
+data class CloudDirState(
+    val breadcrumbs: List<DirBreadcrumb> = emptyList(),
+    val items: List<CloudItem> = emptyList(),
+    val query: String = "",
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val initialized: Boolean = false
+) {
+    val currentDirId: String?
+        get() = breadcrumbs.lastOrNull()?.dirId
+
+    val shownItems: List<CloudItem>
+        get() {
+            val q = query.trim().lowercase(Locale.ROOT)
+            if (q.isEmpty()) return items
+            return items.filter { it.name.lowercase(Locale.ROOT).contains(q) }
+        }
+}
+
+data class ShareDialogState(
+    val item: CloudItem,
+    val titleInput: String,
+    val expireDay: Int = -1,
+    val isGenerating: Boolean = false,
+    val generatedUrl: String? = null,
+    val error: String? = null
+)
+
+data class UploadVideoDialogState(
+    val pickedFile: PickedLocalFile,
+    val titleInput: String
+)
+
+data class DownloadResultDialogState(
+    val downloaded: DownloadedCloudFile,
+    val isSavingToDownloads: Boolean = false,
+    val savedSummary: String? = null
+)
 
 sealed interface AiwenAuthState {
     data object MissingCredentials : AiwenAuthState
@@ -68,6 +122,7 @@ data class AiwenEditState(
 
 data class AiwenUiState(
     val authState: AiwenAuthState = AiwenAuthState.LoggingIn,
+    val activeTab: AiwenTab = AiwenTab.HISTORY,
     val fromDate: LocalDate = LocalDate.now().minusDays(29),
     val toDate: LocalDate = LocalDate.now(),
     val query: String = "",
@@ -78,6 +133,11 @@ data class AiwenUiState(
     val coverVersion: Int = 0,
     val sortByType: Boolean = false,
     val boardTypes: BoardTypeSelection = BoardTypeSelection(),
+    val miniState: CloudDirState = CloudDirState(),
+    val cloudState: CloudDirState = CloudDirState(),
+    val shareDialog: ShareDialogState? = null,
+    val uploadVideoDialog: UploadVideoDialogState? = null,
+    val downloadResult: DownloadResultDialogState? = null,
     val busyState: AiwenBusyState? = null,
     val batchResult: AiwenBatchResult? = null,
     val editState: AiwenEditState? = null,
@@ -132,7 +192,12 @@ class AiwenViewModel(
                     authState = AiwenAuthState.MissingCredentials,
                     allLessons = emptyList(),
                     selectedKeys = emptySet(),
-                    listError = null
+                    listError = null,
+                    miniState = CloudDirState(),
+                    cloudState = CloudDirState(),
+                    shareDialog = null,
+                    uploadVideoDialog = null,
+                    downloadResult = null
                 )
             }
             return
@@ -140,11 +205,20 @@ class AiwenViewModel(
 
         if (client.hasValidSessionFor(credVersion)) {
             val session = client.sessionInfo!!
-            val needInitialLoad = _state.value.authState !is AiwenAuthState.Ready ||
-                (_state.value.allLessons.isEmpty() && _state.value.listError == null && !_state.value.isLoadingLessons)
+            val wasNotReady = _state.value.authState !is AiwenAuthState.Ready
             _state.update { it.copy(authState = AiwenAuthState.Ready(session)) }
-            if (needInitialLoad) {
-                refreshLessons()
+            when (_state.value.activeTab) {
+                AiwenTab.HISTORY -> {
+                    val needInitialLoad = wasNotReady ||
+                        (_state.value.allLessons.isEmpty() && _state.value.listError == null && !_state.value.isLoadingLessons)
+                    if (needInitialLoad) refreshLessons()
+                }
+                AiwenTab.MINI -> {
+                    if (wasNotReady || !_state.value.miniState.initialized) loadRootDirIfNeeded(AiwenTab.MINI, force = false)
+                }
+                AiwenTab.CLOUD -> {
+                    if (wasNotReady || !_state.value.cloudState.initialized) loadRootDirIfNeeded(AiwenTab.CLOUD, force = false)
+                }
             }
         } else {
             loginAndLoad(creds, credVersion)
@@ -173,7 +247,9 @@ class AiwenViewModel(
                 authState = AiwenAuthState.LoggingIn,
                 allLessons = emptyList(),
                 selectedKeys = emptySet(),
-                listError = null
+                listError = null,
+                miniState = CloudDirState(),
+                cloudState = CloudDirState()
             )
         }
 
@@ -184,7 +260,11 @@ class AiwenViewModel(
                     client.login(creds.username, creds.password, deviceId, credVersion)
                 }
                 _state.update { it.copy(authState = AiwenAuthState.Ready(session)) }
-                loadLessonsInternal()
+                when (_state.value.activeTab) {
+                    AiwenTab.HISTORY -> loadLessonsInternal()
+                    AiwenTab.MINI -> loadRootDirInternal(AiwenTab.MINI)
+                    AiwenTab.CLOUD -> loadRootDirInternal(AiwenTab.CLOUD)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -687,6 +767,563 @@ class AiwenViewModel(
 
     fun consumeToast() {
         _state.update { it.copy(toastMessage = null) }
+    }
+
+    // ── Tab 切换与云盘/微课目录管理 ──────────────────────────────
+
+    fun selectTab(tab: AiwenTab) {
+        if (_state.value.activeTab == tab) return
+        _state.update { it.copy(activeTab = tab) }
+        if (_state.value.authState !is AiwenAuthState.Ready) return
+        when (tab) {
+            AiwenTab.HISTORY -> {
+                if (_state.value.allLessons.isEmpty() && _state.value.listError == null && !_state.value.isLoadingLessons) {
+                    refreshLessons()
+                }
+            }
+            AiwenTab.MINI -> loadRootDirIfNeeded(AiwenTab.MINI, force = false)
+            AiwenTab.CLOUD -> loadRootDirIfNeeded(AiwenTab.CLOUD, force = false)
+        }
+    }
+
+    fun refreshCurrentTab() {
+        when (_state.value.activeTab) {
+            AiwenTab.HISTORY -> refreshLessons()
+            AiwenTab.MINI -> refreshDirTab(AiwenTab.MINI)
+            AiwenTab.CLOUD -> refreshDirTab(AiwenTab.CLOUD)
+        }
+    }
+
+    private fun dirStateFor(tab: AiwenTab): CloudDirState = when (tab) {
+        AiwenTab.MINI -> _state.value.miniState
+        AiwenTab.CLOUD -> _state.value.cloudState
+        AiwenTab.HISTORY -> CloudDirState()
+    }
+
+    private fun updateDirState(tab: AiwenTab, transform: (CloudDirState) -> CloudDirState) {
+        _state.update { current ->
+            when (tab) {
+                AiwenTab.MINI -> current.copy(miniState = transform(current.miniState))
+                AiwenTab.CLOUD -> current.copy(cloudState = transform(current.cloudState))
+                AiwenTab.HISTORY -> current
+            }
+        }
+    }
+
+    private fun rootBreadcrumb(tab: AiwenTab): DirBreadcrumb? {
+        val session = ( _state.value.authState as? AiwenAuthState.Ready )?.session ?: return null
+        return when (tab) {
+            AiwenTab.MINI -> session.myMiniDirId.takeIf { it.isNotEmpty() }?.let { DirBreadcrumb(it, "个人微课") }
+            AiwenTab.CLOUD -> session.myFileDirId.takeIf { it.isNotEmpty() }?.let { DirBreadcrumb(it, "个人云盘") }
+            AiwenTab.HISTORY -> null
+        }
+    }
+
+    private fun loadRootDirIfNeeded(tab: AiwenTab, force: Boolean) {
+        val current = dirStateFor(tab)
+        if (!force && current.initialized && current.error == null) return
+        if (_state.value.busyState != null) return
+        activeTaskJob?.cancel()
+        activeTaskJob = viewModelScope.launch {
+            loadRootDirInternal(tab)
+        }
+    }
+
+    private suspend fun loadRootDirInternal(tab: AiwenTab) {
+        val root = rootBreadcrumb(tab)
+        if (root == null) {
+            updateDirState(tab) {
+                it.copy(
+                    isLoading = false,
+                    initialized = true,
+                    error = "当前账号未分配${tab.label}目录"
+                )
+            }
+            return
+        }
+        val crumbs = dirStateFor(tab).breadcrumbs.ifEmpty { listOf(root) }
+        val targetId = crumbs.last().dirId
+        updateDirState(tab) { it.copy(breadcrumbs = crumbs) }
+        loadDirectoryInternal(tab, targetId)
+    }
+
+    fun refreshDirTab(tab: AiwenTab) {
+        if (_state.value.busyState != null) return
+        if (!client.isLoggedIn) {
+            retryLogin()
+            return
+        }
+        val targetId = dirStateFor(tab).currentDirId ?: rootBreadcrumb(tab)?.dirId
+        if (targetId == null) {
+            loadRootDirIfNeeded(tab, force = true)
+            return
+        }
+        activeTaskJob?.cancel()
+        activeTaskJob = viewModelScope.launch {
+            if (dirStateFor(tab).breadcrumbs.isEmpty()) {
+                rootBreadcrumb(tab)?.let { root ->
+                    updateDirState(tab) { it.copy(breadcrumbs = listOf(root)) }
+                }
+            }
+            loadDirectoryInternal(tab, targetId)
+        }
+    }
+
+    fun openFolder(tab: AiwenTab, folder: CloudItem) {
+        if (!folder.isDir || _state.value.busyState != null) return
+        val nextCrumbs = dirStateFor(tab).breadcrumbs + DirBreadcrumb(folder.id, folder.name)
+        updateDirState(tab) { it.copy(breadcrumbs = nextCrumbs, query = "") }
+        activeTaskJob?.cancel()
+        activeTaskJob = viewModelScope.launch {
+            loadDirectoryInternal(tab, folder.id)
+        }
+    }
+
+    fun navigateToBreadcrumb(tab: AiwenTab, index: Int) {
+        if (_state.value.busyState != null) return
+        val crumbs = dirStateFor(tab).breadcrumbs
+        if (index !in crumbs.indices || index == crumbs.lastIndex) return
+        val nextCrumbs = crumbs.subList(0, index + 1)
+        updateDirState(tab) { it.copy(breadcrumbs = nextCrumbs, query = "") }
+        activeTaskJob?.cancel()
+        activeTaskJob = viewModelScope.launch {
+            loadDirectoryInternal(tab, nextCrumbs.last().dirId)
+        }
+    }
+
+    fun navigateUpDirectory(tab: AiwenTab): Boolean {
+        val crumbs = dirStateFor(tab).breadcrumbs
+        if (crumbs.size <= 1) return false
+        navigateToBreadcrumb(tab, crumbs.size - 2)
+        return true
+    }
+
+    fun updateDirQuery(tab: AiwenTab, query: String) {
+        updateDirState(tab) { it.copy(query = query) }
+    }
+
+    private suspend fun loadDirectoryInternal(tab: AiwenTab, dirId: String) {
+        updateDirState(tab) { it.copy(isLoading = true, error = null) }
+        try {
+            val items = withContext(Dispatchers.IO) { client.listDir(dirId) }
+            updateDirState(tab) {
+                it.copy(
+                    items = items,
+                    isLoading = false,
+                    error = null,
+                    initialized = true
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AiwenClassroomClient.Expired) {
+            updateDirState(tab) { it.copy(isLoading = false) }
+            handleSessionExpired()
+        } catch (e: Exception) {
+            updateDirState(tab) {
+                it.copy(
+                    isLoading = false,
+                    error = reason(e),
+                    initialized = true
+                )
+            }
+        }
+    }
+
+    fun createFolder(tab: AiwenTab, folderName: String) {
+        if (_state.value.busyState != null) return
+        val parentId = dirStateFor(tab).currentDirId ?: return
+        val trimmed = folderName.trim()
+        if (trimmed.isEmpty()) {
+            showToast("请输入文件夹名称")
+            return
+        }
+        _state.update {
+            it.copy(busyState = AiwenBusyState(message = "正在新建文件夹…", cancellable = false))
+        }
+        activeTaskJob = viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    client.createUserDir(parentId, trimmed)
+                }
+                _state.update { it.copy(busyState = null, toastMessage = "已新建文件夹「$trimmed」") }
+                loadDirectoryInternal(tab, parentId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AiwenClassroomClient.Expired) {
+                _state.update { it.copy(busyState = null) }
+                handleSessionExpired()
+            } catch (e: Exception) {
+                _state.update { it.copy(busyState = null, toastMessage = reason(e)) }
+            }
+        }
+    }
+
+    // ── 个人云盘：上传与下载 ─────────────────────────────────────
+
+    fun uploadCloudFiles(uris: List<Uri>) {
+        if (_state.value.busyState != null || uris.isEmpty()) return
+        val dirId = _state.value.cloudState.currentDirId
+        if (dirId.isNullOrEmpty()) {
+            showToast("未获取到个人云盘目录")
+            return
+        }
+        stopRequested.set(false)
+        _state.update {
+            it.copy(
+                busyState = AiwenBusyState(
+                    message = "正在准备上传文件…",
+                    cancellable = uris.size > 1
+                )
+            )
+        }
+        activeTaskJob = viewModelScope.launch {
+            var successCount = 0
+            val errors = ArrayList<String>()
+            var expired = false
+
+            try {
+                for (i in uris.indices) {
+                    if (stopRequested.get()) break
+                    val uri = uris[i]
+                    val prefix = if (uris.size > 1) "${i + 1} / ${uris.size}  " else ""
+                    try {
+                        val picked = withContext(Dispatchers.IO) {
+                            AiwenCloudFileHelper.inspectPickedFile(appContext.contentResolver, uri)
+                        }
+                        if (picked.size <= 0L) {
+                            throw AiwenClassroomClient.Problem("无法读取文件或文件为空")
+                        }
+                        var lastPct = -1
+                        updateBusyMessage("${prefix}正在上传 ${picked.displayName}\n0%")
+                        withContext(Dispatchers.IO) {
+                            client.uploadCloudFile(
+                                dirId = dirId,
+                                fileName = picked.displayName,
+                                fileSize = picked.size,
+                                mimeType = picked.mimeType,
+                                openStream = {
+                                    appContext.contentResolver.openInputStream(uri)
+                                        ?: throw IOException("无法打开所选文件")
+                                },
+                                onProgress = { done, total ->
+                                    val pct = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else 0
+                                    if (pct != lastPct) {
+                                        lastPct = pct
+                                        updateBusyMessage(
+                                            "${prefix}正在上传 ${picked.displayName}\n$pct%（${formatSizeMb(done)} / ${formatSizeMb(total)}）"
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                        successCount++
+                    } catch (e: AiwenClassroomClient.Expired) {
+                        throw e
+                    } catch (e: Exception) {
+                        errors.add(reason(e))
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AiwenClassroomClient.Expired) {
+                expired = true
+            }
+
+            _state.update { it.copy(busyState = null) }
+            if (expired) {
+                handleSessionExpired()
+                return@launch
+            }
+
+            val summary = when {
+                errors.isEmpty() -> "已成功上传 $successCount 个文件到个人云盘"
+                successCount > 0 -> "已上传 $successCount / ${uris.size} 个文件；失败：${errors.first()}"
+                else -> "上传失败：${errors.first()}"
+            }
+            showToast(summary)
+            if (successCount > 0) {
+                loadDirectoryInternal(AiwenTab.CLOUD, dirId)
+            }
+        }
+    }
+
+    fun downloadCloudFile(item: CloudItem) {
+        if (_state.value.busyState != null) return
+        if (!item.isDownloadable) {
+            showToast("该文件暂不支持直接下载")
+            return
+        }
+        _state.update {
+            it.copy(
+                busyState = AiwenBusyState(
+                    message = "正在准备下载 ${item.downloadFileName}…",
+                    cancellable = false
+                )
+            )
+        }
+        activeTaskJob = viewModelScope.launch {
+            try {
+                val downloaded = withContext(Dispatchers.IO) {
+                    AiwenCloudFileHelper.clearDownloadCache(appContext.cacheDir)
+                    val url = client.resolveFileDownloadUrl(item)
+                    val (targetFile, displayName) = AiwenCloudFileHelper.createDownloadCacheFile(
+                        appContext.cacheDir,
+                        item.downloadFileName
+                    )
+                    var lastPct = -1
+                    var lastBytesMark = 0L
+                    client.downloadFileTo(url, targetFile) { done, total ->
+                        if (total > 0) {
+                            val pct = ((done * 100) / total).toInt().coerceIn(0, 100)
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                updateBusyMessage(
+                                    "正在下载 $displayName\n$pct%（${formatSizeMb(done)} / ${formatSizeMb(total)}）"
+                                )
+                            }
+                        } else if (done - lastBytesMark >= 256 * 1024) {
+                            lastBytesMark = done
+                            updateBusyMessage("正在下载 $displayName\n已下载 ${formatSizeMb(done)}")
+                        }
+                    }
+                    DownloadedCloudFile(
+                        file = targetFile,
+                        displayName = displayName,
+                        mimeType = AiwenCloudFileHelper.guessMimeType(displayName),
+                        isPdf = item.isPdf
+                    )
+                }
+                _state.update {
+                    it.copy(
+                        busyState = null,
+                        downloadResult = DownloadResultDialogState(downloaded = downloaded)
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AiwenClassroomClient.Expired) {
+                _state.update { it.copy(busyState = null) }
+                handleSessionExpired()
+            } catch (e: Exception) {
+                _state.update { it.copy(busyState = null, toastMessage = reason(e)) }
+            }
+        }
+    }
+
+    fun saveDownloadedCloudFileToDownloads(context: Context) {
+        val active = _state.value.downloadResult ?: return
+        if (active.isSavingToDownloads) return
+        _state.update { it.copy(downloadResult = active.copy(isSavingToDownloads = true)) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                AiwenCloudFileHelper.saveToDownloads(context, active.downloaded)
+            }
+            val msg = result.fold(
+                onSuccess = { path -> "已保存至「$path」" },
+                onFailure = { err -> "保存失败：${err.message ?: "请检查存储空间"}" }
+            )
+            _state.update { current ->
+                current.copy(
+                    downloadResult = current.downloadResult?.copy(
+                        isSavingToDownloads = false,
+                        savedSummary = msg
+                    ),
+                    toastMessage = msg
+                )
+            }
+        }
+    }
+
+    fun dismissDownloadResult() {
+        _state.update { it.copy(downloadResult = null) }
+    }
+
+    // ── 个人微课：上传本地视频 & 生成分享外链 ────────────────────
+
+    fun prepareUploadMiniVideo(uri: Uri) {
+        if (_state.value.busyState != null) return
+        _state.update {
+            it.copy(busyState = AiwenBusyState(message = "正在读取视频信息…", cancellable = false))
+        }
+        viewModelScope.launch {
+            try {
+                val picked = withContext(Dispatchers.IO) {
+                    AiwenCloudFileHelper.inspectPickedFile(appContext.contentResolver, uri, fallbackName = "微课视频.mp4")
+                }
+                if (picked.size <= 0L) {
+                    throw AiwenClassroomClient.Problem("无法读取所选视频，请重新选择")
+                }
+                val defaultTitle = picked.displayName.substringBeforeLast('.').ifBlank { picked.displayName }.take(40)
+                _state.update {
+                    it.copy(
+                        busyState = null,
+                        uploadVideoDialog = UploadVideoDialogState(
+                            pickedFile = picked,
+                            titleInput = defaultTitle
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(busyState = null, toastMessage = reason(e)) }
+            }
+        }
+    }
+
+    fun updateUploadVideoTitle(title: String) {
+        _state.update { current ->
+            val dialog = current.uploadVideoDialog ?: return@update current
+            current.copy(uploadVideoDialog = dialog.copy(titleInput = title.take(40)))
+        }
+    }
+
+    fun dismissUploadVideoDialog() {
+        _state.update { it.copy(uploadVideoDialog = null) }
+    }
+
+    fun confirmUploadMiniVideo() {
+        val dialog = _state.value.uploadVideoDialog ?: return
+        val dirId = _state.value.miniState.currentDirId
+        if (dirId.isNullOrEmpty()) {
+            showToast("未获取到个人微课目录")
+            return
+        }
+        val title = dialog.titleInput.trim()
+        if (title.isEmpty()) {
+            showToast("请输入微课名称")
+            return
+        }
+        val normalizedName = AiwenCloudFileHelper.normalizeMiniVideoName(title)
+        val picked = dialog.pickedFile
+        _state.update {
+            it.copy(
+                uploadVideoDialog = null,
+                busyState = AiwenBusyState(
+                    message = "正在上传微课「$title」\n0%",
+                    cancellable = false
+                )
+            )
+        }
+        activeTaskJob = viewModelScope.launch {
+            try {
+                var lastPct = -1
+                withContext(Dispatchers.IO) {
+                    client.uploadMiniVideo(
+                        dirId = dirId,
+                        normalizedMp4Name = normalizedName,
+                        fileSize = picked.size,
+                        originalFileName = picked.displayName,
+                        openStream = {
+                            appContext.contentResolver.openInputStream(picked.uri)
+                                ?: throw IOException("无法打开所选视频文件")
+                        },
+                        onProgress = { done, total ->
+                            val pct = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else 0
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                updateBusyMessage(
+                                    "正在上传微课「$title」\n$pct%（${formatSizeMb(done)} / ${formatSizeMb(total)}）"
+                                )
+                            }
+                        }
+                    )
+                }
+                _state.update {
+                    it.copy(
+                        busyState = null,
+                        toastMessage = "微课「$title」已上传，平台转码/审核完成后即可播放"
+                    )
+                }
+                loadDirectoryInternal(AiwenTab.MINI, dirId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AiwenClassroomClient.Expired) {
+                _state.update { it.copy(busyState = null) }
+                handleSessionExpired()
+            } catch (e: Exception) {
+                _state.update { it.copy(busyState = null, toastMessage = reason(e)) }
+            }
+        }
+    }
+
+    fun openShareDialog(item: CloudItem) {
+        if (item.isDir || _state.value.busyState != null) return
+        _state.update {
+            it.copy(
+                shareDialog = ShareDialogState(
+                    item = item,
+                    titleInput = item.name,
+                    expireDay = -1
+                )
+            )
+        }
+    }
+
+    fun updateShareDialog(titleInput: String, expireDay: Int) {
+        _state.update { current ->
+            val dialog = current.shareDialog ?: return@update current
+            current.copy(
+                shareDialog = dialog.copy(
+                    titleInput = titleInput.take(60),
+                    expireDay = expireDay,
+                    generatedUrl = null,
+                    error = null
+                )
+            )
+        }
+    }
+
+    fun generateShareLink() {
+        val dialog = _state.value.shareDialog ?: return
+        if (dialog.isGenerating) return
+        _state.update {
+            it.copy(shareDialog = dialog.copy(isGenerating = true, error = null))
+        }
+        viewModelScope.launch {
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    client.createShareLink(
+                        item = dialog.item,
+                        title = dialog.titleInput.trim().ifEmpty { dialog.item.name },
+                        expireDay = dialog.expireDay
+                    )
+                }
+                _state.update { current ->
+                    current.copy(
+                        shareDialog = current.shareDialog?.copy(
+                            isGenerating = false,
+                            generatedUrl = res.url,
+                            error = null
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AiwenClassroomClient.Expired) {
+                _state.update { it.copy(shareDialog = null) }
+                handleSessionExpired()
+            } catch (e: Exception) {
+                _state.update { current ->
+                    current.copy(
+                        shareDialog = current.shareDialog?.copy(
+                            isGenerating = false,
+                            error = reason(e)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissShareDialog() {
+        _state.update { it.copy(shareDialog = null) }
+    }
+
+    private fun formatSizeMb(bytes: Long): String {
+        if (bytes < 1024L * 1024L) {
+            return String.format(Locale.ROOT, "%.0f KB", bytes / 1024.0)
+        }
+        return String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
     }
 
     private fun showToast(msg: String) {

@@ -111,4 +111,33 @@ object ShareUtil {
             android.widget.Toast.makeText(context, "未找到可分享 PDF 的应用", android.widget.Toast.LENGTH_LONG).show()
         }
     }
+
+    /**
+     * 分享任意类型的本地文件（通过 FileProvider 授权）。
+     */
+    fun shareFile(
+        context: Context,
+        file: File,
+        mimeType: String,
+        title: String = file.name,
+        chooserTitle: String = "分享文件"
+    ) {
+        val authority = "${context.packageName}.fileprovider"
+        val contentUri = FileProvider.getUriForFile(context, authority, file)
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType.ifBlank { "*/*" }
+            putExtra(Intent.EXTRA_STREAM, contentUri)
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            clipData = android.content.ClipData.newRawUri("file", contentUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooserIntent = Intent.createChooser(shareIntent, chooserTitle).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            context.startActivity(chooserIntent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            android.widget.Toast.makeText(context, "未找到可分享该文件的应用", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
 }

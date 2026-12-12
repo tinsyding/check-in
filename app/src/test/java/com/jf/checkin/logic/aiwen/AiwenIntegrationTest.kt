@@ -123,4 +123,100 @@ class AiwenIntegrationTest {
         assertFalse(blocked.ready())
         assertEquals("替换课堂不可上传", blocked.statusLabel)
     }
+
+    @Test
+    fun sortPagesOrdersByTimeForLectureOrderAndByKindGroupIndexForTypeOrder() {
+        val pages = listOf(
+            AiwenBoardPdfBuilder.BoardPage(kind = 2, group = 0, index = 1, time = 200L, path = "cw1.png"),
+            AiwenBoardPdfBuilder.BoardPage(kind = 0, group = 0, index = 0, time = 100L, path = "cmd0.png"),
+            AiwenBoardPdfBuilder.BoardPage(kind = 1, group = 1, index = 0, time = 150L, path = "sb1_0.png"),
+            AiwenBoardPdfBuilder.BoardPage(kind = 1, group = 0, index = 1, time = 250L, path = "sb0_1.png"),
+            AiwenBoardPdfBuilder.BoardPage(kind = 1, group = 0, index = 0, time = 150L, path = "sb0_0.png"),
+        )
+
+        val byLecture = AiwenBoardPdfBuilder.sortPages(pages, sortByType = false)
+        assertEquals(
+            listOf("cmd0.png", "sb1_0.png", "sb0_0.png", "cw1.png", "sb0_1.png"),
+            byLecture.map { it.path }
+        )
+
+        val byType = AiwenBoardPdfBuilder.sortPages(pages, sortByType = true)
+        assertEquals(
+            listOf("cmd0.png", "sb0_0.png", "sb0_1.png", "sb1_0.png", "cw1.png"),
+            byType.map { it.path }
+        )
+    }
+
+    @Test
+    fun ossUploaderMultipartXmlAndSigningHelpersWork() {
+        assertEquals(".mp4", com.jf.checkin.data.remote.AiwenOssUploader.extractExtension("demo.MP4", ".bin"))
+        assertEquals(".mp4", com.jf.checkin.data.remote.AiwenOssUploader.extractExtension("无后缀视频", ".mp4"))
+        assertEquals("abc%2F123", com.jf.checkin.data.remote.AiwenOssUploader.encodeQueryValue("abc/123"))
+
+        val xml = "<?xml version=\"1.0\"?><InitiateMultipartUploadResult><UploadId>UID-12345</UploadId></InitiateMultipartUploadResult>"
+        assertEquals("UID-12345", com.jf.checkin.data.remote.AiwenOssUploader.parseUploadId(xml))
+
+        val completeXml = com.jf.checkin.data.remote.AiwenOssUploader.buildCompleteMultipartXml(
+            listOf(1 to "\"etag1\"", 2 to "etag2")
+        )
+        assertEquals(
+            "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>\"etag1\"</ETag></Part><Part><PartNumber>2</PartNumber><ETag>\"etag2\"</ETag></Part></CompleteMultipartUpload>",
+            completeXml
+        )
+
+        val headers = TreeMap<String, String>().apply {
+            put("content-type", "video/mp4")
+            put("x-oss-content-sha256", "UNSIGNED-PAYLOAD")
+            put("x-oss-date", "20261212T030000Z")
+            put("x-oss-object-acl", "private")
+            put("x-oss-security-token", "sts-token")
+        }
+        val auth = com.jf.checkin.data.remote.AiwenOssUploader.buildOssV4Authorization(
+            method = "POST",
+            bucket = "video-plaso",
+            region = "cn-shanghai",
+            encodedKey = "www/temp/test.mp4",
+            canonicalQuery = "uploads",
+            accessKeyId = "AKID",
+            accessKeySecret = "SECRET",
+            headers = headers,
+            timestamp = "20261212T030000Z"
+        )
+        assertTrue(auth.startsWith("OSS4-HMAC-SHA256 Credential=AKID/20261212/cn-shanghai/oss/aliyun_v4_request,Signature="))
+        assertEquals(64, auth.substringAfter("Signature=").length)
+    }
+
+    @Test
+    fun cloudItemAndFileHelperHandlePdfAndMiniVideoNaming() {
+        val pdfItem = AiwenClassroomClient.CloudItem(
+            id = "d1",
+            name = "平方和 立方和",
+            type = 1,
+            subType = 0,
+            size = 1024L,
+            duration = 0L,
+            createTime = 1700000000000L,
+            updateTime = 1700000000000L,
+            locationPath = "teaching",
+            location = "4042/abc.pdf",
+            cover = ""
+        )
+        assertFalse(pdfItem.isDir)
+        assertTrue(pdfItem.isDownloadable)
+        assertTrue(pdfItem.isPdf)
+        assertEquals("平方和 立方和.pdf", pdfItem.downloadFileName)
+        assertEquals("PDF", pdfItem.typeLabel)
+
+        assertEquals("二次函数讲解.mp4", AiwenCloudFileHelper.normalizeMiniVideoName("二次函数讲解.mov"))
+        assertEquals("二次函数讲解.mp4", AiwenCloudFileHelper.normalizeMiniVideoName("二次函数讲解"))
+
+        val cacheRoot = tempFolder.newFolder("cloud_cache")
+        val (f1, n1) = AiwenCloudFileHelper.createDownloadCacheFile(cacheRoot, "讲义.pdf")
+        f1.writeText("a")
+        val (f2, n2) = AiwenCloudFileHelper.createDownloadCacheFile(cacheRoot, "讲义.pdf")
+        assertEquals("讲义.pdf", n1)
+        assertEquals("讲义.pdf", n2)
+        assertEquals("讲义.pdf", f1.name)
+        assertEquals("讲义_1.pdf", f2.name)
+    }
 }

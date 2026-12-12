@@ -57,7 +57,6 @@ object AiwenBoardPdfBuilder {
         val group: Int,
         val index: Int,
         val time: Long,
-        val order: Long,
         val path: String
     )
 
@@ -67,6 +66,16 @@ object AiwenBoardPdfBuilder {
         val lessonTitle: String
     )
 
+    internal fun sortPages(pages: List<BoardPage>, sortByType: Boolean): List<BoardPage> {
+        return if (sortByType) {
+            pages.sortedWith(
+                compareBy<BoardPage>({ it.kind }, { it.group }, { it.index }, { it.time })
+            )
+        } else {
+            pages.sortedBy { it.time }
+        }
+    }
+
     fun extractPages(
         data: JSONObject,
         sortByType: Boolean,
@@ -74,16 +83,18 @@ object AiwenBoardPdfBuilder {
     ): List<BoardPage> {
         val rawPages = ArrayList<BoardPage>()
 
-        fun addIfImage(kind: Int, group: Int, index: Int, time: Long, order: Long, path: String) {
+        fun addIfImage(kind: Int, group: Int, index: Int, time: Long, path: String) {
             if (IMAGE_PATH_REGEX.matches(path)) {
-                rawPages.add(BoardPage(kind, group, index, time, order, path))
+                rawPages.add(BoardPage(kind, group, index, time, path))
             }
         }
 
         val commands = data.optJSONArray("cmds") ?: JSONArray()
         for (i in 0 until commands.length()) {
             val c = commands.optJSONArray(i) ?: continue
-            addIfImage(0, 0, i, c.optLong(5), i.toLong(), c.optString(6))
+            if (c.optInt(1) == 215) {
+                addIfImage(0, 0, i, c.optLong(7), c.optString(6))
+            }
         }
 
         val coursewares = data.optJSONArray("coursewares") ?: JSONArray()
@@ -92,22 +103,29 @@ object AiwenBoardPdfBuilder {
             val notes = cw.optJSONArray("bs") ?: JSONArray()
             for (j in 0 until notes.length()) {
                 val note = notes.optJSONObject(j) ?: continue
-                val t = note.optLong("BsTime")
-                addIfImage(2, i, note.optInt("pageno", j), t, t, note.optString("path"))
+                addIfImage(2, i, note.optInt("pageno", j), note.optLong("BsTime"), note.optString("path"))
             }
         }
 
         val smallBoards = data.optJSONArray("smallboards") ?: JSONArray()
         for (i in 0 until smallBoards.length()) {
             val obj = smallBoards.optJSONObject(i) ?: continue
+            val entries = obj.optJSONArray("bs")
+            if (entries != null && entries.length() > 0 && entries.optJSONObject(0) != null) {
+                for (j in 0 until entries.length()) {
+                    val entry = entries.optJSONObject(j) ?: continue
+                    addIfImage(1, i, j, entry.optLong("BsTime"), entry.optString("path"))
+                }
+                continue
+            }
             val time = obj.optLong("BsTime", obj.optLong("time"))
             val keys = obj.keys()
             while (keys.hasNext()) {
                 when (val v = obj.opt(keys.next())) {
-                    is String -> addIfImage(1, 0, i, time, i.toLong(), v)
+                    is String -> addIfImage(1, i, 0, time, v)
                     is JSONArray -> {
                         for (j in 0 until v.length()) {
-                            addIfImage(1, 0, i, time, i.toLong(), v.optString(j))
+                            addIfImage(1, i, j, time, v.optString(j))
                         }
                     }
                 }
@@ -116,19 +134,13 @@ object AiwenBoardPdfBuilder {
 
         if (rawPages.isEmpty()) throw AiwenClassroomClient.Problem("没有可导出的板书")
 
-        val filtered = rawPages.filter { types.includes(it.kind) }.toMutableList()
+        val filtered = rawPages.filter { types.includes(it.kind) }
         if (filtered.isEmpty()) throw AiwenClassroomClient.Problem("没有所选类型的板书")
 
-        if (sortByType) {
-            filtered.sortWith(
-                compareBy<BoardPage>({ it.kind }, { it.group }, { it.index }, { it.time })
-            )
-        } else {
-            filtered.sortWith(compareBy<BoardPage>({ it.time }, { it.order }))
-        }
+        val sorted = sortPages(filtered, sortByType)
 
         val prefix = data.optString("pathprefix").replace(Regex("/+$"), "")
-        return filtered.map { page ->
+        return sorted.map { page ->
             if (!page.path.startsWith("https://") && prefix.isNotEmpty()) {
                 page.copy(path = "$prefix/${page.path.replaceFirst(Regex("^/+"), "")}")
             } else {
