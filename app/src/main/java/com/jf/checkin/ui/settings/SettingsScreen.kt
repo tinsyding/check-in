@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -74,6 +75,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.jf.checkin.data.parser.StudentCsvParser
+import com.jf.checkin.data.repository.AiwenCredentialVault
 import com.jf.checkin.data.repository.StudentRepository
 import com.jf.checkin.data.repository.UserPrefRepository
 import com.jf.checkin.logic.TmsReminderScheduler
@@ -99,6 +101,8 @@ import java.io.InputStreamReader
 fun SettingsScreen(
     prefRepository: UserPrefRepository,
     studentRepository: StudentRepository,
+    aiwenCredentialVault: AiwenCredentialVault,
+    onAiwenCredentialsChanged: () -> Unit = {},
     onNavigateBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -113,6 +117,12 @@ fun SettingsScreen(
     var tmsPassword by remember { mutableStateOf(prefRepository.tmsPassword) }
     var showTmsPassword by remember { mutableStateOf(false) }
     var tmsReminderEnabled by remember { mutableStateOf(prefRepository.tmsDailyReminderEnabled) }
+
+    val initialAiwen = remember { aiwenCredentialVault.load() }
+    var aiwenUsername by remember { mutableStateOf(initialAiwen?.username ?: "") }
+    var aiwenPassword by remember { mutableStateOf(initialAiwen?.password ?: "") }
+    var showAiwenPassword by remember { mutableStateOf(false) }
+    var hasAiwenSaved by remember { mutableStateOf(initialAiwen != null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -421,6 +431,103 @@ fun SettingsScreen(
 
                     Text(
                         text = "安全提示：校管家官方登录跳转会在 URL 中携带密码，应用已强制使用 HTTPS；请勿在公共 Wi-Fi 下使用。更换密码后请回到这里重新保存。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkTertiary
+                    )
+                }
+
+                SettingsCard {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.Sm)
+                    ) {
+                        Icon(
+                            Icons.Default.School,
+                            contentDescription = null,
+                            tint = InkSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "爱问云课堂账号",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = InkPrimary
+                        )
+                    }
+                    Text(
+                        text = "用于「工具箱 → 爱问云课堂」的历史课堂上传、板书 PDF 导出和封面编辑。账密通过本机 AndroidKeyStore 加密保存，进入爱问云模块时自动登录。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkTertiary
+                    )
+
+                    OutlinedTextField(
+                        value = aiwenUsername,
+                        onValueChange = { aiwenUsername = it },
+                        label = { Text("爱问云教师账号") },
+                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = aiwenPassword,
+                        onValueChange = { aiwenPassword = it },
+                        label = { Text("爱问云密码") },
+                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                        trailingIcon = {
+                            IconButton(onClick = { showAiwenPassword = !showAiwenPassword }) {
+                                Icon(
+                                    imageVector = if (showAiwenPassword) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    contentDescription = null
+                                )
+                            }
+                        },
+                        visualTransformation = if (showAiwenPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Button(
+                        onClick = {
+                            val trimmedUser = aiwenUsername.trim()
+                            if (trimmedUser.isEmpty() || aiwenPassword.isEmpty()) {
+                                Toast.makeText(context, "请输入完整的爱问云教师账号和密码", Toast.LENGTH_SHORT).show()
+                            } else if (aiwenCredentialVault.save(trimmedUser, aiwenPassword)) {
+                                aiwenUsername = trimmedUser
+                                hasAiwenSaved = true
+                                onAiwenCredentialsChanged()
+                                Toast.makeText(context, "爱问云账密已加密保存在本地", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "本机加密保存失败，请重试", Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        shape = RoundedCornerShape(Radii.Control),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(Spacing.Sm))
+                        Text("保存爱问云账密")
+                    }
+
+                    if (hasAiwenSaved) {
+                        OutlinedButton(
+                            onClick = {
+                                aiwenCredentialVault.clear()
+                                aiwenUsername = ""
+                                aiwenPassword = ""
+                                hasAiwenSaved = false
+                                onAiwenCredentialsChanged()
+                                Toast.makeText(context, "已清除本地爱问云账密", Toast.LENGTH_SHORT).show()
+                            },
+                            shape = RoundedCornerShape(Radii.Control),
+                            border = BorderStroke(1.dp, Danger),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("清除已保存账密", color = Danger)
+                        }
+                    }
+
+                    Text(
+                        text = "提示：登录请求直连爱问云（aiwenyun.cn），登录时可能使电脑或平板等其他设备下线。",
                         style = MaterialTheme.typography.bodySmall,
                         color = InkTertiary
                     )
@@ -776,7 +883,8 @@ fun SettingsScreen(
                             "• 自动考勤：点名页顶部云上传图标或「更多」中可打开校管家同步。应用按「班级号+班型」匹配 α1/β1/β2/β3 当天课程，先显示已到/迟到/请假/未到预览，确认后才提交；请假（不发回放）按校管家「事假」提交且不计费，请假（发回放）与其他已匹配学员按出勤并计费；已点名课程自动跳过，不发送微信/短信通知。\n" +
                             "• 每日提醒：每天 18:00 使用本地通知检查今天课表；如果还有班级没有成功同步记录，会在通知栏提醒。不需要注册远程推送，但 Android 13+ 需允许通知权限。\n" +
                             "• 发送分享：导出时离线生成高清签到长图，直接调起安卓系统的“发送给”（支持微信、QQ等）；分享后会询问是否继续同步校管家，当天已同步的班型不会重复提示。\n" +
-                            "• 错题转换：在任意输入框输入题号后紧接着输入触发词（默认 qqq，如 135qqq），会自动展开为预设文案；也可以长按选中题号，在系统菜单点「转为错题格式」。首次使用需到系统无障碍设置中开启「错题自动展开」。",
+                            "• 错题转换：在任意输入框输入题号后紧接着输入触发词（默认 qqq，如 135qqq），会自动展开为预设文案；也可以长按选中题号，在系统菜单点「转为错题格式」。首次使用需到系统无障碍设置中开启「错题自动展开」。\n" +
+                            "• 爱问云课堂：在点名页顶栏「工具箱」中进入。配置好爱问云教师账号后自动登录，可按日期与关键词筛选历史课堂、批量上传至机构后台、编辑课堂标题与封面，以及将板书导出为 PDF（先存临时缓存，可一键送入「PDF 无损反色」、分享或保存到系统下载目录）。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = InkSecondary
                     )
