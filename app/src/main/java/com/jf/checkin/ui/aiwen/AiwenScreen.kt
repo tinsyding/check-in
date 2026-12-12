@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InvertColors
@@ -51,6 +53,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.VideoCall
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -68,6 +72,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -117,6 +125,7 @@ import com.jf.checkin.ui.theme.StatusLateInk
 import com.jf.checkin.ui.theme.StatusLeaveReplayBg
 import com.jf.checkin.ui.theme.StatusLeaveReplayInk
 import com.jf.checkin.util.ShareUtil
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -141,14 +150,32 @@ fun AiwenScreen(
     var showUploadConfirmDialog by remember { mutableStateOf(false) }
     var showExportOptionsDialog by remember { mutableStateOf(false) }
     var showEditSaveConfirmDialog by remember { mutableStateOf(false) }
+    var createFolderTargetTab by remember { mutableStateOf<AiwenTab?>(null) }
+    var pendingStorageAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val storagePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        val action = pendingStorageAction
+        pendingStorageAction = null
         if (granted) {
-            viewModel.saveExportedPdfsToDownloads(context)
+            action?.invoke()
         } else {
             Toast.makeText(context, "未授予存储权限，无法保存到下载目录", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun runWithStoragePermission(action: () -> Unit) {
+        val needsPermission = Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) != PackageManager.PERMISSION_GRANTED
+        if (needsPermission) {
+            pendingStorageAction = action
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            action()
         }
     }
 
@@ -158,6 +185,32 @@ fun AiwenScreen(
         if (uri != null) {
             viewModel.selectReplacementCover(uri)
         }
+    }
+
+    val miniVideoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.prepareUploadMiniVideo(uri)
+        }
+    }
+
+    val cloudFilePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.uploadCloudFiles(uris)
+        }
+    }
+
+    val canNavigateUpInDir = when (state.activeTab) {
+        AiwenTab.MINI -> state.miniState.breadcrumbs.size > 1
+        AiwenTab.CLOUD -> state.cloudState.breadcrumbs.size > 1
+        AiwenTab.HISTORY -> false
+    }
+
+    BackHandler(enabled = canNavigateUpInDir && state.busyState == null) {
+        viewModel.navigateUpDirectory(state.activeTab)
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -181,143 +234,292 @@ fun AiwenScreen(
     }
 
     val session = (state.authState as? AiwenAuthState.Ready)?.session
+    val isCurrentTabLoading = when (state.activeTab) {
+        AiwenTab.HISTORY -> state.isLoadingLessons
+        AiwenTab.MINI -> state.miniState.isLoading
+        AiwenTab.CLOUD -> state.cloudState.isLoading
+    }
 
     Scaffold(
         containerColor = PaperBackground,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "爱问云课堂",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = InkPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (session != null) {
+            Column(modifier = Modifier.background(PaperSurface)) {
+                TopAppBar(
+                    title = {
+                        Column {
                             Text(
-                                text = "${session.teacher} · ${session.org}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = InkTertiary,
+                                text = "爱问云课堂",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = InkPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (session != null) {
+                                Text(
+                                    text = "${session.teacher} · ${session.org}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = InkTertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回",
-                            tint = InkPrimary
-                        )
-                    }
-                },
-                actions = {
-                    if (session != null) {
+                    },
+                    navigationIcon = {
                         IconButton(
-                            onClick = { viewModel.refreshLessons() },
-                            enabled = state.busyState == null && !state.isLoadingLessons
+                            onClick = {
+                                if (!viewModel.navigateUpDirectory(state.activeTab)) {
+                                    onNavigateBack()
+                                }
+                            }
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "刷新",
-                                tint = InkSecondary
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "返回",
+                                tint = InkPrimary
+                            )
+                        }
+                    },
+                    actions = {
+                        if (session != null) {
+                            IconButton(
+                                onClick = { viewModel.refreshCurrentTab() },
+                                enabled = state.busyState == null && !isCurrentTabLoading
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "刷新",
+                                    tint = InkSecondary
+                                )
+                            }
+                        }
+                        Box {
+                            IconButton(onClick = { showMoreMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "更多",
+                                    tint = InkSecondary
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showMoreMenu,
+                                onDismissRequest = { showMoreMenu = false },
+                                containerColor = PaperSurface
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("爱问云账号设置", color = InkPrimary) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Settings, contentDescription = null, tint = InkSecondary)
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onNavigateToSettings()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("重新登录爱问云", color = InkPrimary) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Refresh, contentDescription = null, tint = InkSecondary)
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        viewModel.retryLogin()
+                                    }
+                                )
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = PaperSurface)
+                )
+
+                if (session != null) {
+                    val tabs = AiwenTab.entries
+                    TabRow(
+                        selectedTabIndex = tabs.indexOf(state.activeTab),
+                        containerColor = PaperSurface,
+                        contentColor = InkPrimary,
+                        indicator = { tabPositions ->
+                            TabRowDefaults.SecondaryIndicator(
+                                modifier = Modifier.tabIndicatorOffset(tabPositions[tabs.indexOf(state.activeTab)]),
+                                color = InkPrimary
+                            )
+                        },
+                        divider = { HorizontalDivider(color = Hairline) }
+                    ) {
+                        tabs.forEach { tab ->
+                            val selected = state.activeTab == tab
+                            Tab(
+                                selected = selected,
+                                onClick = { viewModel.selectTab(tab) },
+                                text = {
+                                    Text(
+                                        text = tab.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) InkPrimary else InkTertiary
+                                    )
+                                }
                             )
                         }
                     }
-                    Box {
-                        IconButton(onClick = { showMoreMenu = true }) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = "更多",
-                                tint = InkSecondary
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showMoreMenu,
-                            onDismissRequest = { showMoreMenu = false },
-                            containerColor = PaperSurface
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("爱问云账号设置", color = InkPrimary) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Settings, contentDescription = null, tint = InkSecondary)
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onNavigateToSettings()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("重新登录爱问云", color = InkPrimary) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Refresh, contentDescription = null, tint = InkSecondary)
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    viewModel.retryLogin()
-                                }
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = PaperSurface)
-            )
+                }
+            }
         },
         bottomBar = {
             if (session != null) {
-                val readyCount = state.readySelectedCount
-                val pickedCount = state.selectedLessons.size
                 Surface(
                     color = PaperSurface,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.navigationBarsPadding()) {
                         HorizontalDivider(color = Hairline, thickness = 1.dp)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Spacing.Lg, vertical = Spacing.Md),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.Md)
-                        ) {
-                            OutlinedButton(
-                                onClick = { showUploadConfirmDialog = true },
-                                enabled = state.busyState == null && readyCount > 0,
-                                shape = RoundedCornerShape(Radii.Control),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (readyCount > 0) InkPrimary else Hairline
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CloudUpload,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(Spacing.Xs))
-                                Text(if (readyCount > 0) "上传 ($readyCount)" else "上传")
+                        when (state.activeTab) {
+                            AiwenTab.HISTORY -> {
+                                val readyCount = state.readySelectedCount
+                                val pickedCount = state.selectedLessons.size
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = Spacing.Lg, vertical = Spacing.Md),
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.Md)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { showUploadConfirmDialog = true },
+                                        enabled = state.busyState == null && readyCount > 0,
+                                        shape = RoundedCornerShape(Radii.Control),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (readyCount > 0) InkPrimary else Hairline
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(46.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CloudUpload,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(Spacing.Xs))
+                                        Text(if (readyCount > 0) "上传 ($readyCount)" else "上传")
+                                    }
+                                    Button(
+                                        onClick = { showExportOptionsDialog = true },
+                                        enabled = state.busyState == null && pickedCount > 0,
+                                        shape = RoundedCornerShape(Radii.Control),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(46.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PictureAsPdf,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(Spacing.Xs))
+                                        Text(if (pickedCount > 0) "导出板书 ($pickedCount)" else "导出板书")
+                                    }
+                                }
                             }
-                            Button(
-                                onClick = { showExportOptionsDialog = true },
-                                enabled = state.busyState == null && pickedCount > 0,
-                                shape = RoundedCornerShape(Radii.Control),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PictureAsPdf,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(Spacing.Xs))
-                                Text(if (pickedCount > 0) "导出板书 ($pickedCount)" else "导出板书")
+
+                            AiwenTab.MINI -> {
+                                val hasDir = !state.miniState.currentDirId.isNullOrEmpty()
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = Spacing.Lg, vertical = Spacing.Md),
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.Md)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { createFolderTargetTab = AiwenTab.MINI },
+                                        enabled = state.busyState == null && hasDir,
+                                        shape = RoundedCornerShape(Radii.Control),
+                                        border = BorderStroke(1.dp, Hairline),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(46.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CreateNewFolder,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(Spacing.Xs))
+                                        Text("新建文件夹")
+                                    }
+                                    Button(
+                                        onClick = {
+                                            try {
+                                                miniVideoPickerLauncher.launch(arrayOf("video/*"))
+                                            } catch (_: ActivityNotFoundException) {
+                                                Toast.makeText(context, "未找到视频选择器", Toast.LENGTH_LONG).show()
+                                            }
+                                        },
+                                        enabled = state.busyState == null && hasDir,
+                                        shape = RoundedCornerShape(Radii.Control),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(46.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.VideoCall,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(Spacing.Xs))
+                                        Text("上传本地视频")
+                                    }
+                                }
+                            }
+
+                            AiwenTab.CLOUD -> {
+                                val hasDir = !state.cloudState.currentDirId.isNullOrEmpty()
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = Spacing.Lg, vertical = Spacing.Md),
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.Md)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { createFolderTargetTab = AiwenTab.CLOUD },
+                                        enabled = state.busyState == null && hasDir,
+                                        shape = RoundedCornerShape(Radii.Control),
+                                        border = BorderStroke(1.dp, Hairline),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(46.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CreateNewFolder,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(Spacing.Xs))
+                                        Text("新建文件夹")
+                                    }
+                                    Button(
+                                        onClick = {
+                                            try {
+                                                cloudFilePickerLauncher.launch(arrayOf("*/*"))
+                                            } catch (_: ActivityNotFoundException) {
+                                                Toast.makeText(context, "未找到文件选择器", Toast.LENGTH_LONG).show()
+                                            }
+                                        },
+                                        enabled = state.busyState == null && hasDir,
+                                        shape = RoundedCornerShape(Radii.Control),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(46.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.UploadFile,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(Spacing.Xs))
+                                        Text("上传文件")
+                                    }
+                                }
                             }
                         }
                     }
@@ -371,17 +573,47 @@ fun AiwenScreen(
                 }
 
                 is AiwenAuthState.Ready -> {
-                    AiwenLessonsContent(
-                        state = state,
-                        getCover = viewModel::getCachedCover,
-                        onRequestCover = viewModel::requestCover,
-                        onOpenDatePicker = { showDateDialog = true },
-                        onQueryChange = viewModel::updateQuery,
-                        onToggleSelectAll = viewModel::toggleSelectAll,
-                        onToggleLesson = viewModel::toggleLessonSelection,
-                        onEditLesson = viewModel::openEditLesson,
-                        onRefresh = viewModel::refreshLessons
-                    )
+                    when (state.activeTab) {
+                        AiwenTab.HISTORY -> {
+                            AiwenLessonsContent(
+                                state = state,
+                                getCover = viewModel::getCachedCover,
+                                onRequestCover = viewModel::requestCover,
+                                onOpenDatePicker = { showDateDialog = true },
+                                onQueryChange = viewModel::updateQuery,
+                                onToggleSelectAll = viewModel::toggleSelectAll,
+                                onToggleLesson = viewModel::toggleLessonSelection,
+                                onEditLesson = viewModel::openEditLesson,
+                                onRefresh = viewModel::refreshLessons
+                            )
+                        }
+
+                        AiwenTab.MINI -> {
+                            AiwenDirectoryContent(
+                                tab = AiwenTab.MINI,
+                                dirState = state.miniState,
+                                isBusy = state.busyState != null,
+                                onQueryChange = { viewModel.updateDirQuery(AiwenTab.MINI, it) },
+                                onNavigateBreadcrumb = { viewModel.navigateToBreadcrumb(AiwenTab.MINI, it) },
+                                onOpenFolder = { viewModel.openFolder(AiwenTab.MINI, it) },
+                                onPrimaryItemAction = { viewModel.openShareDialog(it) },
+                                onRefresh = { viewModel.refreshDirTab(AiwenTab.MINI) }
+                            )
+                        }
+
+                        AiwenTab.CLOUD -> {
+                            AiwenDirectoryContent(
+                                tab = AiwenTab.CLOUD,
+                                dirState = state.cloudState,
+                                isBusy = state.busyState != null,
+                                onQueryChange = { viewModel.updateDirQuery(AiwenTab.CLOUD, it) },
+                                onNavigateBreadcrumb = { viewModel.navigateToBreadcrumb(AiwenTab.CLOUD, it) },
+                                onOpenFolder = { viewModel.openFolder(AiwenTab.CLOUD, it) },
+                                onPrimaryItemAction = { viewModel.downloadCloudFile(it) },
+                                onRefresh = { viewModel.refreshDirTab(AiwenTab.CLOUD) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -584,7 +816,7 @@ fun AiwenScreen(
                         onClick = { viewModel.requestStopBatch() },
                         enabled = !busy.stopping
                     ) {
-                        Text(if (busy.stopping) "正在停止…" else "停止后续课堂")
+                        Text(if (busy.stopping) "正在停止…" else "停止后续任务")
                     }
                 }
             } else {
@@ -604,7 +836,7 @@ fun AiwenScreen(
                 viewModel.refreshLessons()
             },
             onSendToInverter = { pdfs ->
-                launchPdfInverter(context, pdfs)
+                launchPdfInverterFiles(context, pdfs.map { it.file })
             },
             onSharePdfs = { pdfs ->
                 ShareUtil.sharePdfs(
@@ -614,17 +846,78 @@ fun AiwenScreen(
                 )
             },
             onSaveToDownloads = {
-                val needsPermission = Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-                    ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.WRITE_EXTERNAL_STORAGE
-                    ) != PackageManager.PERMISSION_GRANTED
-                if (needsPermission) {
-                    storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                } else {
+                runWithStoragePermission {
                     viewModel.saveExportedPdfsToDownloads(context)
                 }
             }
+        )
+    }
+
+    // ── 新建文件夹弹窗（微课 / 云盘共用） ───────────────────────
+    val folderTab = createFolderTargetTab
+    if (folderTab != null) {
+        val parentLabel = when (folderTab) {
+            AiwenTab.MINI -> state.miniState.breadcrumbs.lastOrNull()?.name ?: "个人微课"
+            AiwenTab.CLOUD -> state.cloudState.breadcrumbs.lastOrNull()?.name ?: "个人云盘"
+            AiwenTab.HISTORY -> ""
+        }
+        CreateFolderDialog(
+            parentLabel = parentLabel,
+            onDismiss = { createFolderTargetTab = null },
+            onConfirm = { name ->
+                createFolderTargetTab = null
+                viewModel.createFolder(folderTab, name)
+            }
+        )
+    }
+
+    // ── 微课上传本地视频确认弹窗 ────────────────────────────────
+    val uploadVideo = state.uploadVideoDialog
+    if (uploadVideo != null) {
+        val targetDirName = state.miniState.breadcrumbs.lastOrNull()?.name ?: "个人微课"
+        UploadMiniVideoDialog(
+            state = uploadVideo,
+            targetDirName = targetDirName,
+            onTitleChange = viewModel::updateUploadVideoTitle,
+            onDismiss = { viewModel.dismissUploadVideoDialog() },
+            onConfirm = { viewModel.confirmUploadMiniVideo() }
+        )
+    }
+
+    // ── 微课生成分享外链弹窗 ────────────────────────────────────
+    val shareDialog = state.shareDialog
+    if (shareDialog != null) {
+        ShareLinkDialog(
+            state = shareDialog,
+            onUpdate = viewModel::updateShareDialog,
+            onGenerate = { viewModel.generateShareLink() },
+            onDismiss = { viewModel.dismissShareDialog() }
+        )
+    }
+
+    // ── 个人云盘文件下载完成弹窗 ────────────────────────────────
+    val downloadResult = state.downloadResult
+    if (downloadResult != null) {
+        CloudDownloadResultDialog(
+            state = downloadResult,
+            onSendPdfToInverter = { downloaded ->
+                launchPdfInverterFiles(context, listOf(downloaded.file))
+            },
+            onShareFile = { downloaded ->
+                ShareUtil.shareFile(
+                    context = context,
+                    file = downloaded.file,
+                    mimeType = downloaded.mimeType,
+                    title = downloaded.displayName,
+                    chooserTitle = "分享云盘文件"
+                )
+            },
+            onSaveToDownloads = {
+                runWithStoragePermission {
+                    viewModel.saveDownloadedCloudFileToDownloads(context)
+                }
+            },
+            onDismiss = { viewModel.dismissDownloadResult() }
         )
     }
 }
@@ -1504,11 +1797,11 @@ private fun BatchResultDialog(
     )
 }
 
-private fun launchPdfInverter(context: Context, pdfs: List<ExportedBoardPdf>) {
-    if (pdfs.isEmpty()) return
+private fun launchPdfInverterFiles(context: Context, pdfFiles: List<File>) {
+    if (pdfFiles.isEmpty()) return
     val authority = "${context.packageName}.fileprovider"
     val uris = ArrayList(
-        pdfs.map { FileProvider.getUriForFile(context, authority, it.file) }
+        pdfFiles.map { FileProvider.getUriForFile(context, authority, it) }
     )
     val intent = Intent(context, PdfInverterActivity::class.java).apply {
         type = "application/pdf"

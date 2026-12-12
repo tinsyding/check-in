@@ -4,11 +4,15 @@ import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
 import java.net.URL
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Locale
@@ -67,7 +71,76 @@ class AiwenClassroomClient {
         val org: String,
         val orgId: Long,
         val canUpload: Boolean,
-        val credentialsVersion: Long
+        val credentialsVersion: Long,
+        val myFileDirId: String = "",
+        val myMiniDirId: String = ""
+    )
+
+    data class CloudItem(
+        val id: String,
+        val name: String,
+        val type: Int,
+        val subType: Int,
+        val size: Long,
+        val duration: Long,
+        val createTime: Long,
+        val updateTime: Long,
+        val locationPath: String,
+        val location: String,
+        val cover: String,
+        val status: Int? = null
+    ) {
+        val isDir: Boolean
+            get() = type == 0
+
+        val isDownloadable: Boolean
+            get() = !isDir && location.isNotEmpty() && (location.startsWith("https://") || locationPath.isNotEmpty())
+
+        val extension: String
+            get() {
+                val fromLoc = extractExt(location)
+                if (fromLoc.isNotEmpty()) return fromLoc
+                return extractExt(name)
+            }
+
+        val isPdf: Boolean
+            get() = extension == "pdf"
+
+        val downloadFileName: String
+            get() {
+                val base = name.ifBlank { "未命名文件" }
+                val ext = extension
+                if (ext.isEmpty()) return base
+                return if (base.lowercase(Locale.ROOT).endsWith(".$ext")) base else "$base.$ext"
+            }
+
+        val typeLabel: String
+            get() = when (type) {
+                0 -> "文件夹"
+                1 -> extension.uppercase(Locale.ROOT).ifEmpty { "文档" }
+                2, 10, 20 -> "视频微课"
+                3, 4 -> if (subType == 2) "微课书" else "微课"
+                8 -> "音频"
+                30 -> "板书"
+                else -> "文件"
+            }
+
+        companion object {
+            private fun extractExt(path: String): String {
+                val clean = path.substringBefore('?').trim()
+                val slash = clean.lastIndexOf('/')
+                val file = if (slash >= 0) clean.substring(slash + 1) else clean
+                val dot = file.lastIndexOf('.')
+                if (dot <= 0 || dot >= file.length - 1) return ""
+                val ext = file.substring(dot + 1).lowercase(Locale.ROOT)
+                return if (ext.matches(Regex("[a-z0-9]{1,10}"))) ext else ""
+            }
+        }
+    }
+
+    data class ShareLinkResult(
+        val url: String,
+        val sfId: String
     )
 
     @Volatile
@@ -256,7 +329,10 @@ class AiwenClassroomClient {
             val result = JSONObject(text)
             val isWriting = path.endsWith("/uploadToOrg") ||
                 path.endsWith("/updateRecord") ||
-                path.endsWith("/updateFile")
+                path.endsWith("/updateFile") ||
+                path.endsWith("/uploadMyFile") ||
+                path.endsWith("/saveVideoFile") ||
+                path.endsWith("/createUserDir")
             val defaultCode = if (!result.has("code") && result.has("obj") && !isWriting) 0 else -1
             val code = result.optInt("code", defaultCode)
 
@@ -276,7 +352,12 @@ class AiwenClassroomClient {
             if (objArray != null) {
                 return JSONObject().put("list", objArray)
             }
-            return result.optJSONObject("obj") ?: JSONObject()
+            val objValue = result.opt("obj")
+            return when (objValue) {
+                is JSONObject -> objValue
+                is String -> JSONObject().put("value", objValue)
+                else -> JSONObject()
+            }
         } finally {
             conn.disconnect()
         }
@@ -322,13 +403,17 @@ class AiwenClassroomClient {
         val teacherName = user.optString("name", username)
         val canUpload = user.optInt("userType", -1) != 302 &&
             (user.optInt("mytype", -1) == 0 || user.optInt("userType", -1) == 0)
+        val myFileDirId = user.optString("myFile", "").takeUnless { it == "null" } ?: ""
+        val myMiniDirId = user.optString("myMini", "").takeUnless { it == "null" } ?: ""
 
         val info = SessionInfo(
             teacher = teacherName,
             org = orgName,
             orgId = orgId,
             canUpload = canUpload,
-            credentialsVersion = credentialsVersion
+            credentialsVersion = credentialsVersion,
+            myFileDirId = myFileDirId,
+            myMiniDirId = myMiniDirId
         )
         locations.clear()
         sentIds.clear()
@@ -508,5 +593,255 @@ class AiwenClassroomClient {
             }
         }
         throw Problem("板书仍在生成，请稍后重试")
+    }
+
+    private fun resolveLocationInfo(locationPathKey: String): JSONObject? {
+        if (locationPathKey.isEmpty() || locationPathKey == "null") return null
+        locations[locationPathKey]?.let { return it }
+        val result = post(
+            "yxt/servlet/file/nc/getLocationPathInfo",
+            JSONObject().put("ids", JSONArray().put(locationPathKey))
+        )
+        val loc = when {
+            result.has("path") -> result
+            result.optJSONObject(locationPathKey) != null -> result.optJSONObject(locationPathKey)
+            else -> result.optJSONArray("list")?.optJSONObject(0)
+        }
+        if (loc == null || !loc.has("path")) return null
+        locations[locationPathKey] = loc
+        return loc
+    }
+
+    fun listDir(dirId: String): List<CloudItem> {
+        if (dirId.isEmpty()) throw Problem("缺少目录编号")
+        val res = post("yxt/servlet/bigDir/getContent", JSONObject().put("id", dirId))
+        val list = res.optJSONArray("list") ?: JSONArray()
+        val items = ArrayList<CloudItem>(list.length())
+        for (i in 0 until list.length()) {
+            val row = list.optJSONObject(i) ?: continue
+            val item = parseCloudItem(row)
+            if (item.id.isNotEmpty()) items.add(item)
+        }
+        // 文件夹置顶，其余按更新时间/创建时间倒序
+        items.sortWith(
+            compareBy<CloudItem>({ if (it.isDir) 0 else 1 })
+                .thenByDescending { maxOf(it.updateTime, it.createTime) }
+                .thenBy { it.name }
+        )
+        return items
+    }
+
+    fun createUserDir(parentId: String, name: String): String {
+        val trimmed = name.trim()
+        if (parentId.isEmpty()) throw Problem("缺少父目录编号")
+        if (trimmed.isEmpty()) throw Problem("文件夹名称不能为空")
+        val res = post(
+            "yxt/servlet/bigDir/createUserDir",
+            JSONObject().put("name", trimmed).put("parentId", parentId)
+        )
+        return res.optString("value", res.optString("_id", ""))
+    }
+
+    fun resolveFileDownloadUrl(item: CloudItem): String {
+        if (item.location.startsWith("https://")) return item.location
+        if (item.location.isEmpty() || item.locationPath.isEmpty()) {
+            throw Problem("该文件缺少下载地址")
+        }
+        val loc = resolveLocationInfo(item.locationPath)
+            ?: throw Problem("未获取到文件存储位置信息")
+        return AiwenCoverStore.address(loc, item.location)
+    }
+
+    fun downloadFileTo(
+        url: String,
+        targetFile: File,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
+    ) {
+        var current = url
+        repeat(4) {
+            val conn = connect(current)
+            conn.readTimeout = 120_000
+            try {
+                val code = conn.responseCode
+                val location = conn.getHeaderField("Location")
+                if (code in 300..399 && location != null) {
+                    current = URL(conn.url, location).toString()
+                    return@repeat
+                }
+                if (code != 200) throw Problem("文件下载失败（HTTP $code）")
+                val total = conn.contentLengthLong
+                var success = false
+                try {
+                    BufferedInputStream(conn.inputStream).use { input ->
+                        BufferedOutputStream(FileOutputStream(targetFile)).use { out ->
+                            val buf = ByteArray(32 * 1024)
+                            var downloaded = 0L
+                            while (true) {
+                                if (Thread.currentThread().isInterrupted) throw InterruptedIOException()
+                                val n = input.read(buf)
+                                if (n == -1) break
+                                out.write(buf, 0, n)
+                                downloaded += n
+                                onProgress(downloaded, total)
+                            }
+                        }
+                    }
+                    success = true
+                } finally {
+                    if (!success) targetFile.delete()
+                }
+                return
+            } finally {
+                conn.disconnect()
+            }
+        }
+        throw Problem("文件下载地址跳转过多")
+    }
+
+    fun uploadCloudFile(
+        dirId: String,
+        fileName: String,
+        fileSize: Long,
+        mimeType: String,
+        openStream: () -> InputStream,
+        onProgress: (uploadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
+    ) {
+        if (dirId.isEmpty()) throw Problem("缺少目标云盘目录")
+        val ticket = post("yxt/servlet/sts/uploadToken", JSONObject().put("id", "temp"))
+        val ossPath = AiwenOssUploader.uploadStream(
+            sts = ticket.getJSONObject("stsToken"),
+            openStream = openStream,
+            fileSize = fileSize,
+            fileName = fileName,
+            contentType = mimeType,
+            acl = "public-read",
+            onProgress = onProgress
+        )
+        post(
+            "yxt/servlet/bigDir/uploadMyFile",
+            JSONObject()
+                .put("dirId", dirId)
+                .put("fileName", fileName)
+                .put("location", ossPath)
+                .put("size", fileSize)
+                .put("uploadToken", ticket.getString("uploadToken"))
+                .put("type", 1)
+        )
+    }
+
+    fun uploadMiniVideo(
+        dirId: String,
+        normalizedMp4Name: String,
+        fileSize: Long,
+        originalFileName: String,
+        openStream: () -> InputStream,
+        onProgress: (uploadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
+    ) {
+        if (dirId.isEmpty()) throw Problem("缺少目标微课目录")
+        val ticket = post("yxt/servlet/sts/getVideoUploadToken", JSONObject().put("id", "temp"))
+        val ossPath = AiwenOssUploader.uploadStream(
+            sts = ticket.getJSONObject("stsToken"),
+            openStream = openStream,
+            fileSize = fileSize,
+            fileName = originalFileName.ifBlank { normalizedMp4Name },
+            contentType = "video/mp4",
+            acl = "private",
+            fallbackExt = ".mp4",
+            onProgress = onProgress
+        )
+        post(
+            "yxt/servlet/bigDir/saveVideoFile",
+            JSONObject()
+                .put("dirId", dirId)
+                .put("name", normalizedMp4Name)
+                .put("size", fileSize)
+                .put("location", ossPath)
+                .put("videoProvide", "ossvideo")
+        )
+    }
+
+    fun createShareLink(
+        item: CloudItem,
+        title: String,
+        expireDay: Int
+    ): ShareLinkResult {
+        val currentToken = token ?: throw Expired()
+        if (item.id.isEmpty()) throw Problem("缺少微课文件编号")
+        fun enc(v: String): String = URLEncoder.encode(v, "UTF-8")
+        val query = buildString {
+            append("token=").append(enc(currentToken))
+            append("&expireDay=").append(expireDay)
+            append("&title=").append(enc(title.ifBlank { item.name }))
+            append("&type=").append(item.type)
+            append("&subType=").append(item.subType)
+            append("&fileId=").append(enc(item.id))
+        }
+        val conn = connect("${HOST}sc/newShare?$query")
+        try {
+            conn.requestMethod = "GET"
+            conn.setRequestProperty("Accept", "application/json")
+            conn.setRequestProperty("access-token", currentToken)
+            conn.setRequestProperty("platform", "ai")
+            conn.setRequestProperty("device", "android")
+            conn.setRequestProperty("version", VERSION)
+            val status = conn.responseCode
+            if (status == 401) {
+                clearSession()
+                throw Expired()
+            }
+            if (status != 200) throw Problem("生成分享链接失败（HTTP $status）")
+            val text = String(readStream(conn.inputStream, MAX_RESPONSE_BYTES), StandardCharsets.UTF_8)
+            val result = JSONObject(text)
+            val code = result.optInt("code", -1)
+            if (code == 2) {
+                clearSession()
+                throw Expired()
+            }
+            if (code != 0) {
+                var msg = result.optString("msg", "")
+                if (!SAFE_MSG_REGEX.matches(msg)) msg = "生成分享链接失败"
+                throw Problem("$msg（$code）")
+            }
+            val obj = result.optJSONObject("obj") ?: throw Problem("未返回分享链接")
+            val url = obj.optString("url", "")
+            if (url.isEmpty()) throw Problem("分享链接为空")
+            return ShareLinkResult(url = url, sfId = obj.optString("sfId", ""))
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun parseCloudItem(row: JSONObject): CloudItem {
+        val fc = row.optJSONObject("fileCommon")
+        val id = row.optString("_id", fc?.optString("_id", "") ?: "").takeUnless { it == "null" } ?: ""
+        val name = row.optString("name", fc?.optString("name", "未命名") ?: "未命名").ifBlank { "未命名" }
+        val type = if (row.has("type")) row.optInt("type", 1) else fc?.optInt("type", 1) ?: 1
+        val subType = if (row.has("subType")) row.optInt("subType", 0) else fc?.optInt("subType", 0) ?: 0
+        val size = if (row.has("size")) row.optLong("size", 0L) else fc?.optLong("size", 0L) ?: 0L
+        val duration = if (row.has("duration")) row.optLong("duration", 0L) else fc?.optLong("duration", 0L) ?: 0L
+        val createTime = if (row.has("createTime")) row.optLong("createTime", 0L) else fc?.optLong("createTime", 0L) ?: 0L
+        val updateTime = if (row.has("updateTime")) row.optLong("updateTime", 0L) else fc?.optLong("updateTime", 0L) ?: 0L
+        val locationPath = row.optString("locationPath", fc?.optString("locationPath", "") ?: "").takeUnless { it == "null" } ?: ""
+        val location = row.optString("location", fc?.optString("location", "") ?: "").takeUnless { it == "null" } ?: ""
+        val cover = row.optString("cover", fc?.optString("cover", "") ?: "").takeUnless { it == "null" } ?: ""
+        val status = when {
+            row.has("status") && !row.isNull("status") -> row.optInt("status")
+            fc != null && fc.has("status") && !fc.isNull("status") -> fc.optInt("status")
+            else -> null
+        }
+        return CloudItem(
+            id = id,
+            name = name,
+            type = type,
+            subType = subType,
+            size = size,
+            duration = duration,
+            createTime = createTime,
+            updateTime = updateTime,
+            locationPath = locationPath,
+            location = location,
+            cover = cover,
+            status = status
+        )
     }
 }
