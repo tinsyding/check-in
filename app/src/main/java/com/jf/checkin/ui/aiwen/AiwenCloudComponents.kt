@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.InvertColors
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -100,6 +101,7 @@ internal fun AiwenDirectoryContent(
     onNavigateBreadcrumb: (Int) -> Unit,
     onOpenFolder: (CloudItem) -> Unit,
     onPrimaryItemAction: (CloudItem) -> Unit,
+    onSecondaryItemAction: ((CloudItem) -> Unit)? = null,
     onRefresh: () -> Unit
 ) {
     val shown = dirState.shownItems
@@ -309,7 +311,8 @@ internal fun AiwenDirectoryContent(
                                     onPrimaryItemAction(item)
                                 }
                             },
-                            onActionClick = { onPrimaryItemAction(item) }
+                            onActionClick = { onPrimaryItemAction(item) },
+                            onSecondaryActionClick = onSecondaryItemAction?.let { handler -> { handler(item) } }
                         )
                     }
                 }
@@ -324,7 +327,8 @@ private fun CloudItemCard(
     isMiniTab: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
-    onActionClick: () -> Unit
+    onActionClick: () -> Unit,
+    onSecondaryActionClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val metaText = remember(item.size, item.duration, item.createTime, item.updateTime) {
@@ -361,104 +365,137 @@ private fun CloudItemCard(
             .fillMaxWidth()
             .clickable(enabled = enabled) { onClick() }
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(Spacing.Md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.Md)
+            verticalArrangement = Arrangement.spacedBy(Spacing.Sm)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(Radii.Control))
-                    .background(PaperSunken),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.Md)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (item.isDir) InkPrimary else InkSecondary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(Spacing.Xs)
-            ) {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = InkPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.Xs)
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(Radii.Control))
+                        .background(PaperSunken),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(Radii.Chip),
-                        color = BadgeBackground
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (item.isDir) InkPrimary else InkSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.Xs)
+                ) {
+                    Text(
+                        text = item.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = InkPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.Xs)
                     ) {
-                        Text(
-                            text = item.typeLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = InkSecondary,
-                            modifier = Modifier.padding(horizontal = Spacing.Xs, vertical = 1.dp)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(Radii.Chip),
+                            color = BadgeBackground
+                        ) {
+                            Text(
+                                text = item.typeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkSecondary,
+                                modifier = Modifier.padding(horizontal = Spacing.Xs, vertical = 1.dp)
+                            )
+                        }
+                        if (metaText.isNotEmpty()) {
+                            Text(
+                                text = metaText,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = InkTertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    if (metaText.isNotEmpty()) {
-                        Text(
-                            text = metaText,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            color = InkTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                }
+
+                if (item.isDir) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "打开文件夹",
+                        tint = InkTertiary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                } else if (!isMiniTab) {
+                    OutlinedButton(
+                        onClick = onActionClick,
+                        enabled = enabled && item.isDownloadable,
+                        shape = RoundedCornerShape(Radii.Control),
+                        border = BorderStroke(1.dp, Hairline),
+                        contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
                         )
+                        Spacer(Modifier.width(Spacing.Xs))
+                        Text("下载", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
 
-            if (item.isDir) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "打开文件夹",
-                    tint = InkTertiary,
-                    modifier = Modifier.size(20.dp)
-                )
-            } else if (isMiniTab) {
-                OutlinedButton(
-                    onClick = onActionClick,
-                    enabled = enabled,
-                    shape = RoundedCornerShape(Radii.Control),
-                    border = BorderStroke(1.dp, Hairline),
-                    contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 4.dp)
+            if (isMiniTab && !item.isDir) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.Sm, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Link,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(Spacing.Xs))
-                    Text("外链", style = MaterialTheme.typography.labelMedium)
-                }
-            } else {
-                OutlinedButton(
-                    onClick = onActionClick,
-                    enabled = enabled && item.isDownloadable,
-                    shape = RoundedCornerShape(Radii.Control),
-                    border = BorderStroke(1.dp, Hairline),
-                    contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Download,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(Spacing.Xs))
-                    Text("下载", style = MaterialTheme.typography.labelMedium)
+                    if (item.canExportMiniMp4 && onSecondaryActionClick != null) {
+                        OutlinedButton(
+                            onClick = onSecondaryActionClick,
+                            enabled = enabled,
+                            shape = RoundedCornerShape(Radii.Control),
+                            border = BorderStroke(1.dp, Hairline),
+                            contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(Spacing.Xs))
+                            Text(
+                                text = if (item.isVideoMini) "下载视频" else "导出 MP4",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onActionClick,
+                        enabled = enabled,
+                        shape = RoundedCornerShape(Radii.Control),
+                        border = BorderStroke(1.dp, Hairline),
+                        contentPadding = PaddingValues(horizontal = Spacing.Sm, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Link,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(Spacing.Xs))
+                        Text("分享外链", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }
@@ -751,6 +788,7 @@ internal fun ShareLinkDialog(
 internal fun CloudDownloadResultDialog(
     state: DownloadResultDialogState,
     onSendPdfToInverter: (DownloadedCloudFile) -> Unit,
+    onOpenFile: (DownloadedCloudFile) -> Unit,
     onShareFile: (DownloadedCloudFile) -> Unit,
     onSaveToDownloads: () -> Unit,
     onDismiss: () -> Unit
@@ -760,13 +798,24 @@ internal fun CloudDownloadResultDialog(
     val sizeText = remember(downloaded.file) {
         Formatter.formatShortFileSize(context, downloaded.file.length())
     }
+    val detailMeta = remember(downloaded.durationMs, sizeText) {
+        val parts = ArrayList<String>(2)
+        if (downloaded.durationMs > 0L) {
+            val totalSec = downloaded.durationMs / 1000L
+            val mins = totalSec / 60L
+            val secs = totalSec % 60L
+            parts.add(if (mins > 0) "${mins}分${secs}秒" else "${secs}秒")
+        }
+        parts.add(sizeText)
+        parts.joinToString(" · ")
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = PaperSurface,
         title = {
             Text(
-                text = "文件已下载",
+                text = if (downloaded.isVideo) "微课视频已导出" else "文件已下载",
                 style = MaterialTheme.typography.titleMedium,
                 color = InkPrimary
             )
@@ -774,12 +823,26 @@ internal fun CloudDownloadResultDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.Md)) {
                 Text(
-                    text = "${downloaded.displayName}（$sizeText）已下载到临时缓存，可按需分享或保存到系统下载目录。",
+                    text = if (downloaded.isVideo) {
+                        "${downloaded.displayName}（$detailMeta）已生成至临时缓存，可直接播放预览、分享发微信或保存到系统下载目录（Download/${downloaded.subDir}）。"
+                    } else {
+                        "${downloaded.displayName}（$detailMeta）已下载到临时缓存，可按需分享或保存到系统下载目录。"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkSecondary
                 )
 
-                if (downloaded.isPdf) {
+                if (downloaded.isVideo) {
+                    Button(
+                        onClick = { onOpenFile(downloaded) },
+                        shape = RoundedCornerShape(Radii.Control),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(Spacing.Sm))
+                        Text("播放预览")
+                    }
+                } else if (downloaded.isPdf) {
                     Button(
                         onClick = { onSendPdfToInverter(downloaded) },
                         shape = RoundedCornerShape(Radii.Control),
@@ -803,7 +866,7 @@ internal fun CloudDownloadResultDialog(
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(Spacing.Xs))
-                        Text("分享文件")
+                        Text(if (downloaded.isVideo) "分享视频" else "分享文件")
                     }
                     OutlinedButton(
                         onClick = onSaveToDownloads,

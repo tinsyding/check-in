@@ -19,6 +19,7 @@ import com.jf.checkin.logic.aiwen.AiwenBoardPdfBuilder.ExportedBoardPdf
 import com.jf.checkin.logic.aiwen.AiwenCloudFileHelper
 import com.jf.checkin.logic.aiwen.AiwenCloudFileHelper.DownloadedCloudFile
 import com.jf.checkin.logic.aiwen.AiwenCloudFileHelper.PickedLocalFile
+import com.jf.checkin.logic.aiwen.AiwenMiniMp4Exporter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,11 +28,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONException
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 import java.time.LocalDate
 import java.time.ZoneId
@@ -99,7 +102,9 @@ sealed interface AiwenAuthState {
 data class AiwenBusyState(
     val message: String,
     val cancellable: Boolean,
-    val stopping: Boolean = false
+    val stopping: Boolean = false,
+    val cancelLabel: String = "停止后续任务",
+    val interruptOnStop: Boolean = false
 )
 
 data class AiwenBatchResult(
@@ -419,14 +424,18 @@ class AiwenViewModel(
 
     fun requestStopBatch() {
         stopRequested.set(true)
+        val shouldInterrupt = _state.value.busyState?.interruptOnStop == true
         _state.update { current ->
             val busy = current.busyState ?: return@update current
             current.copy(
                 busyState = busy.copy(
                     stopping = true,
-                    message = "处理完当前课堂后停止…"
+                    message = if (shouldInterrupt) "正在取消导出…" else "处理完当前课堂后停止…"
                 )
             )
+        }
+        if (shouldInterrupt) {
+            activeTaskJob?.cancel()
         }
     }
 
@@ -1317,6 +1326,111 @@ class AiwenViewModel(
 
     fun dismissShareDialog() {
         _state.update { it.copy(shareDialog = null) }
+    }
+
+    /**
+     * 导出个人微课为本地 MP4：
+     * - 录制微课（板书轨迹 + 录音）：离线拉取素材并在本机合成 H.264 + AAC 标准 MP4；
+     * - 上传的视频微课：直接获取可下载 MP4 地址并流式下载。
+     */
+    fun exportMiniLectureMp4(item: CloudItem) {
+        if (item.isDir || _state.value.busyState != null) return
+        if (!item.canExportMiniMp4) {
+            showToast("该类型微课暂不支持导出 MP4")
+            return
+        }
+        stopRequested.set(false)
+        val initialTitle = item.name.ifBlank { "微课" }
+        _state.update {
+            it.copy(
+                busyState = AiwenBusyState(
+                    message = "正在读取「$initialTitle」信息…",
+                    cancellable = true,
+                    cancelLabel = "取消导出",
+                    interruptOnStop = true
+                )
+            )
+        }
+        activeTaskJob = viewModelScope.launch {
+            try {
+                val downloaded = runInterruptible(Dispatchers.IO) {
+                    AiwenCloudFileHelper.clearDownloadCache(appContext.cacheDir)
+                    val detail = client.getFileInfo(item.id)
+                    val effectiveType = detail.type
+                    val isVideo = effectiveType in setOf(2, 10, 20) || (item.isVideoMini && effectiveType !in setOf(3, 4))
+
+                    if (isVideo) {
+                        updateBusyMessage("正在获取视频下载地址…")
+                        val url = client.getUploadedVideoDownloadUrl(item, detail)
+                        val targetName = AiwenCloudFileHelper.normalizeMiniVideoName(detail.name.ifBlank { item.name })
+                        val (targetFile, safeName) = AiwenCloudFileHelper.createDownloadCacheFile(
+                            appContext.cacheDir,
+                            targetName
+                        )
+                        var lastPct = -1
+                        var lastBytes = 0L
+                        client.downloadFileTo(url, targetFile) { done, total ->
+                            if (total > 0) {
+                                val pct = ((done * 100) / total).toInt().coerceIn(0, 100)
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    updateBusyMessage(
+                                        "正在下载视频「$initialTitle」\n$pct%（${formatSizeMb(done)} / ${formatSizeMb(total)}）"
+                                    )
+                                }
+                            } else if (done - lastBytes >= 256 * 1024) {
+                                lastBytes = done
+                                updateBusyMessage("正在下载视频「$initialTitle」\n已下载 ${formatSizeMb(done)}")
+                            }
+                        }
+                        DownloadedCloudFile(
+                            file = targetFile,
+                            displayName = safeName,
+                            mimeType = "video/mp4",
+                            isPdf = false,
+                            isVideo = true,
+                            subDir = AiwenCloudFileHelper.MINI_VIDEO_SUBDIR,
+                            durationMs = maxOf(detail.durationSec, item.duration) * 1000L
+                        )
+                    } else {
+                        val exported = AiwenMiniMp4Exporter.exportRecordedMini(
+                            client = client,
+                            item = item,
+                            detail = detail,
+                            cacheDir = appContext.cacheDir,
+                            onProgress = { progress ->
+                                val pctSuffix = progress.percent?.let { "\n$it%" } ?: ""
+                                updateBusyMessage("${progress.stage}$pctSuffix")
+                            }
+                        )
+                        DownloadedCloudFile(
+                            file = exported.mp4File,
+                            displayName = exported.displayName,
+                            mimeType = "video/mp4",
+                            isPdf = false,
+                            isVideo = true,
+                            subDir = AiwenCloudFileHelper.MINI_VIDEO_SUBDIR,
+                            durationMs = exported.durationMs
+                        )
+                    }
+                }
+                _state.update {
+                    it.copy(
+                        busyState = null,
+                        downloadResult = DownloadResultDialogState(downloaded = downloaded)
+                    )
+                }
+            } catch (e: CancellationException) {
+                _state.update { it.copy(busyState = null, toastMessage = "已取消导出") }
+            } catch (e: InterruptedIOException) {
+                _state.update { it.copy(busyState = null, toastMessage = "已取消导出") }
+            } catch (e: AiwenClassroomClient.Expired) {
+                _state.update { it.copy(busyState = null) }
+                handleSessionExpired()
+            } catch (e: Exception) {
+                _state.update { it.copy(busyState = null, toastMessage = reason(e)) }
+            }
+        }
     }
 
     private fun formatSizeMb(bytes: Long): String {

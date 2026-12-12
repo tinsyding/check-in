@@ -23,6 +23,7 @@ object AiwenCloudFileHelper {
 
     const val DOWNLOAD_CACHE_DIR = "aiwen_cloud_downloads"
     const val DOWNLOAD_SUBDIR = "爱问云云盘"
+    const val MINI_VIDEO_SUBDIR = "爱问云微课"
 
     private val ILLEGAL_CHARS = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]")
 
@@ -37,7 +38,10 @@ object AiwenCloudFileHelper {
         val file: File,
         val displayName: String,
         val mimeType: String,
-        val isPdf: Boolean
+        val isPdf: Boolean,
+        val isVideo: Boolean = false,
+        val subDir: String = DOWNLOAD_SUBDIR,
+        val durationMs: Long = 0L
     )
 
     fun inspectPickedFile(resolver: ContentResolver, uri: Uri, fallbackName: String = "未命名文件"): PickedLocalFile {
@@ -134,6 +138,7 @@ object AiwenCloudFileHelper {
 
     fun saveToDownloads(context: Context, downloaded: DownloadedCloudFile): Result<String> = runCatching {
         if (!downloaded.file.exists()) throw IOException("下载文件不存在")
+        val targetSubDir = downloaded.subDir.ifBlank { DOWNLOAD_SUBDIR }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = context.contentResolver
@@ -142,7 +147,7 @@ object AiwenCloudFileHelper {
                 put(MediaStore.MediaColumns.MIME_TYPE, downloaded.mimeType)
                 put(
                     MediaStore.MediaColumns.RELATIVE_PATH,
-                    "${Environment.DIRECTORY_DOWNLOADS}/$DOWNLOAD_SUBDIR"
+                    "${Environment.DIRECTORY_DOWNLOADS}/$targetSubDir"
                 )
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
@@ -162,11 +167,11 @@ object AiwenCloudFileHelper {
                 resolver.delete(uri, null, null)
                 throw t
             }
-            "Download/$DOWNLOAD_SUBDIR/${downloaded.displayName}"
+            "Download/$targetSubDir/${downloaded.displayName}"
         } else {
             @Suppress("DEPRECATION")
             val root = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val subDir = File(root, DOWNLOAD_SUBDIR)
+            val subDir = File(root, targetSubDir)
             if (!subDir.exists() && !subDir.mkdirs()) {
                 throw IOException("无法创建下载目录")
             }

@@ -597,6 +597,7 @@ fun AiwenScreen(
                                 onNavigateBreadcrumb = { viewModel.navigateToBreadcrumb(AiwenTab.MINI, it) },
                                 onOpenFolder = { viewModel.openFolder(AiwenTab.MINI, it) },
                                 onPrimaryItemAction = { viewModel.openShareDialog(it) },
+                                onSecondaryItemAction = { viewModel.exportMiniLectureMp4(it) },
                                 onRefresh = { viewModel.refreshDirTab(AiwenTab.MINI) }
                             )
                         }
@@ -816,7 +817,7 @@ fun AiwenScreen(
                         onClick = { viewModel.requestStopBatch() },
                         enabled = !busy.stopping
                     ) {
-                        Text(if (busy.stopping) "正在停止…" else "停止后续任务")
+                        Text(if (busy.stopping) "正在停止…" else busy.cancelLabel)
                     }
                 }
             } else {
@@ -895,7 +896,7 @@ fun AiwenScreen(
         )
     }
 
-    // ── 个人云盘文件下载完成弹窗 ────────────────────────────────
+    // ── 个人云盘下载 / 微课导出完成弹窗 ─────────────────────────
     val downloadResult = state.downloadResult
     if (downloadResult != null) {
         CloudDownloadResultDialog(
@@ -903,13 +904,21 @@ fun AiwenScreen(
             onSendPdfToInverter = { downloaded ->
                 launchPdfInverterFiles(context, listOf(downloaded.file))
             },
+            onOpenFile = { downloaded ->
+                ShareUtil.openFile(
+                    context = context,
+                    file = downloaded.file,
+                    mimeType = downloaded.mimeType,
+                    chooserTitle = if (downloaded.isVideo) "播放微课视频" else "打开文件"
+                )
+            },
             onShareFile = { downloaded ->
                 ShareUtil.shareFile(
                     context = context,
                     file = downloaded.file,
                     mimeType = downloaded.mimeType,
                     title = downloaded.displayName,
-                    chooserTitle = "分享云盘文件"
+                    chooserTitle = if (downloaded.isVideo) "分享微课视频" else "分享云盘文件"
                 )
             },
             onSaveToDownloads = {
