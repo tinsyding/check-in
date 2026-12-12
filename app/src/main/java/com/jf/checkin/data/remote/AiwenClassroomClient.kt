@@ -15,10 +15,13 @@ import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import javax.net.ssl.HttpsURLConnection
 
 /**
@@ -93,6 +96,15 @@ class AiwenClassroomClient {
         val isDir: Boolean
             get() = type == 0
 
+        val isRecordedMini: Boolean
+            get() = !isDir && (type == 3 || type == 4) && subType != 2
+
+        val isVideoMini: Boolean
+            get() = !isDir && (type == 2 || type == 10 || type == 20)
+
+        val canExportMiniMp4: Boolean
+            get() = isRecordedMini || isVideoMini
+
         val isDownloadable: Boolean
             get() = !isDir && location.isNotEmpty() && (location.startsWith("https://") || locationPath.isNotEmpty())
 
@@ -141,6 +153,38 @@ class AiwenClassroomClient {
     data class ShareLinkResult(
         val url: String,
         val sfId: String
+    )
+
+    data class OssReadSts(
+        val accessKeyId: String,
+        val accessKeySecret: String,
+        val securityToken: String,
+        val bucket: String,
+        val region: String,
+        val pre: String,
+        val expireEpochSec: Long
+    ) {
+        fun objectKey(relativePath: String): String {
+            val cleanPre = pre.trim('/')
+            val cleanRel = relativePath.trimStart('/')
+            return when {
+                cleanPre.isEmpty() -> cleanRel
+                cleanRel.startsWith("$cleanPre/") -> cleanRel
+                else -> "$cleanPre/$cleanRel"
+            }
+        }
+    }
+
+    data class MiniFileDetail(
+        val id: String,
+        val name: String,
+        val type: Int,
+        val subType: Int,
+        val size: Long,
+        val durationSec: Long,
+        val locationPath: String,
+        val location: String,
+        val cover: String
     )
 
     @Volatile
@@ -239,6 +283,43 @@ class AiwenClassroomClient {
                 }
             }
             throw Problem("资源地址跳转过多")
+        }
+
+        /**
+         * 使用 OSS V1 Query 签名生成带临时 STS 凭证的只读 GET 下载地址。
+         */
+        fun buildOssSignedGetUrl(
+            sts: OssReadSts,
+            relativePath: String,
+            expiresEpochSec: Long = System.currentTimeMillis() / 1000L + 600L
+        ): String {
+            val objectKey = sts.objectKey(relativePath)
+            val resource = buildString {
+                append('/').append(sts.bucket).append('/').append(objectKey)
+                if (sts.securityToken.isNotEmpty()) {
+                    append("?security-token=").append(sts.securityToken)
+                }
+            }
+            val stringToSign = "GET\n\n\n$expiresEpochSec\n$resource"
+            val mac = Mac.getInstance("HmacSHA1")
+            mac.init(SecretKeySpec(sts.accessKeySecret.toByteArray(StandardCharsets.UTF_8), "HmacSHA1"))
+            val signature = Base64.getEncoder().encodeToString(
+                mac.doFinal(stringToSign.toByteArray(StandardCharsets.UTF_8))
+            )
+
+            fun encQuery(v: String): String = URLEncoder.encode(v, "UTF-8")
+            val encodedPath = objectKey.split('/').joinToString("/") { seg ->
+                URLEncoder.encode(seg, "UTF-8").replace("+", "%20")
+            }
+            val query = buildString {
+                append("OSSAccessKeyId=").append(encQuery(sts.accessKeyId))
+                append("&Expires=").append(expiresEpochSec)
+                append("&Signature=").append(encQuery(signature))
+                if (sts.securityToken.isNotEmpty()) {
+                    append("&security-token=").append(encQuery(sts.securityToken))
+                }
+            }
+            return "https://${sts.bucket}.${sts.region}.aliyuncs.com/$encodedPath?$query"
         }
 
         internal fun parseLesson(
@@ -808,6 +889,129 @@ class AiwenClassroomClient {
             return ShareLinkResult(url = url, sfId = obj.optString("sfId", ""))
         } finally {
             conn.disconnect()
+        }
+    }
+
+    fun getFileInfo(fileId: String): MiniFileDetail {
+        if (fileId.isEmpty()) throw Problem("缺少微课文件编号")
+        val obj = post("yxt/servlet/file/getfileinfo", JSONObject().put("fileId", fileId))
+        val id = obj.optString("_id", fileId).takeUnless { it == "null" } ?: fileId
+        val name = obj.optString("name", "未命名微课").ifBlank { "未命名微课" }
+        val locationPath = obj.optString("locationPath", "").takeUnless { it == "null" } ?: ""
+        val location = obj.optString("location", "").takeUnless { it == "null" } ?: ""
+        val cover = obj.optString("cover", "").takeUnless { it == "null" } ?: ""
+        return MiniFileDetail(
+            id = id,
+            name = name,
+            type = obj.optInt("type", 3),
+            subType = obj.optInt("subType", 0),
+            size = obj.optLong("size", 0L),
+            durationSec = obj.optLong("duration", 0L),
+            locationPath = locationPath,
+            location = location,
+            cover = cover
+        )
+    }
+
+    fun getOssReadSts(locationPathId: String): OssReadSts {
+        if (locationPathId.isEmpty()) throw Problem("缺少微课存储位置标识")
+        val obj = try {
+            post("yxt/servlet/stsHelper/stsInfo", JSONObject().put("id", locationPathId))
+        } catch (e: Expired) {
+            throw e
+        } catch (_: Exception) {
+            post("yxt/servlet/stsHelper/preview/stsInfo", JSONObject().put("id", locationPathId))
+        }
+        val ak = obj.optString("id", obj.optString("accessKeyId", ""))
+        val sk = obj.optString("secret", obj.optString("accessKeySecret", ""))
+        val st = obj.optString("token", obj.optString("securityToken", ""))
+        val bucket = obj.optString("bucket", "")
+        val region = obj.optString("region", "")
+        val pre = obj.optString("pre", "").takeUnless { it == "null" } ?: ""
+        val expire = obj.optLong("expire", System.currentTimeMillis() / 1000L + 600L)
+        if (ak.isEmpty() || sk.isEmpty() || bucket.isEmpty() || region.isEmpty()) {
+            throw Problem("未获取到微课资源读取凭证")
+        }
+        return OssReadSts(
+            accessKeyId = ak,
+            accessKeySecret = sk,
+            securityToken = st,
+            bucket = bucket,
+            region = region,
+            pre = pre,
+            expireEpochSec = expire
+        )
+    }
+
+    /**
+     * 解析用户上传的「视频微课」可下载 MP4 直链：
+     * 优先从 `getPlayInfoV2` 选取原画/超清/高清/标清中的 MP4 地址，
+     * 其次尝试通过 STS 签名直连 OSS 原始 MP4 对象。
+     */
+    fun getUploadedVideoDownloadUrl(item: CloudItem, detail: MiniFileDetail? = null): String {
+        val loc = detail?.location?.ifBlank { item.location } ?: item.location
+        val locPath = detail?.locationPath?.ifBlank { item.locationPath } ?: item.locationPath
+        if (loc.startsWith("https://")) return loc
+
+        if (loc.isNotEmpty()) {
+            val mp4FromPlayInfo = runCatching {
+                val res = post(
+                    "yxt/servlet/ali/nct/getPlayInfoV2",
+                    JSONObject().put("id", loc).put("fileId", item.id)
+                )
+                pickDirectMp4FromPlayInfo(res)
+            }.getOrNull()
+            if (!mp4FromPlayInfo.isNullOrBlank()) {
+                return mp4FromPlayInfo
+            }
+        }
+
+        if (loc.isNotEmpty() && locPath.isNotEmpty()) {
+            val lower = loc.substringBefore('?').lowercase(Locale.ROOT)
+            if (lower.endsWith(".mp4") || lower.endsWith(".mov") || lower.endsWith(".m4v")) {
+                val sts = runCatching { getOssReadSts(locPath) }.getOrNull()
+                if (sts != null) {
+                    return buildOssSignedGetUrl(sts, loc)
+                }
+                return resolveFileDownloadUrl(item.copy(location = loc, locationPath = locPath))
+            }
+        }
+
+        throw Problem("该视频微课仅提供加密流媒体，暂不支持直接下载 MP4")
+    }
+
+    private fun pickDirectMp4FromPlayInfo(obj: JSONObject): String? {
+        val candidates = ArrayList<String>()
+        val list = obj.optJSONArray("playUrlsInfo")
+        if (list != null) {
+            val keys = arrayOf("od", "hd", "sd", "ld")
+            for (k in keys) {
+                for (i in 0 until list.length()) {
+                    val line = list.optJSONObject(i) ?: continue
+                    val entry = line.optJSONObject(k) ?: continue
+                    val url = normalizeHttpsUrl(entry.optString("url", ""))
+                    if (url.isNotEmpty()) candidates.add(url)
+                }
+            }
+        }
+        for (k in arrayOf("ODPlayUrl", "HDPlayUrl", "SDPlayUrl", "LDPlayUrl", "odPlayUrl")) {
+            val url = normalizeHttpsUrl(obj.optString(k, ""))
+            if (url.isNotEmpty()) candidates.add(url)
+        }
+        return candidates.firstOrNull { url ->
+            val path = url.substringBefore('?').lowercase(Locale.ROOT)
+            path.endsWith(".mp4") || path.endsWith(".m4v") || path.endsWith(".mov")
+        }
+    }
+
+    private fun normalizeHttpsUrl(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed == "null") return ""
+        return when {
+            trimmed.startsWith("https://") -> trimmed
+            trimmed.startsWith("http://") -> "https://" + trimmed.removePrefix("http://")
+            trimmed.startsWith("//") -> "https:$trimmed"
+            else -> ""
         }
     }
 

@@ -140,4 +140,29 @@ object ShareUtil {
             android.widget.Toast.makeText(context, "未找到可分享该文件的应用", android.widget.Toast.LENGTH_LONG).show()
         }
     }
+
+    /**
+     * 调用系统默认应用打开/预览本地文件（如导出后的微课 MP4 视频）。
+     */
+    fun openFile(
+        context: Context,
+        file: File,
+        mimeType: String,
+        chooserTitle: String = "选择打开方式"
+    ) {
+        val authority = "${context.packageName}.fileprovider"
+        val contentUri = FileProvider.getUriForFile(context, authority, file)
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(contentUri, mimeType.ifBlank { "*/*" })
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chooser = Intent.createChooser(viewIntent, chooserTitle).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            context.startActivity(chooser)
+        } catch (_: android.content.ActivityNotFoundException) {
+            android.widget.Toast.makeText(context, "未找到可打开该文件的应用", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
 }
