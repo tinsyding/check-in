@@ -303,6 +303,11 @@ class GraderApiClient(
         parseAuthStatus(resp.optJSONObject("auth"))
     }
 
+    suspend fun logoutAiwenOnServer(): GraderAuthStatus = withContext(Dispatchers.IO) {
+        val resp = authedPost("/api/auth/logout", JSONObject())
+        parseAuthStatus(resp.optJSONObject("auth"))
+    }
+
     suspend fun uploadAnswerFile(filename: String, bytes: ByteArray): List<GraderAnswerFile> = withContext(Dispatchers.IO) {
         val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
         val resp = authedPost(

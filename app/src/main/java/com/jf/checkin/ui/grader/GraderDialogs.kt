@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,7 +45,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.jf.checkin.data.model.GraderAuthStatus
 import com.jf.checkin.data.model.GraderHomework
 import com.jf.checkin.data.model.GraderWatcherConfig
 import com.jf.checkin.data.model.GraderWatcherSnapshot
@@ -59,7 +57,6 @@ import com.jf.checkin.ui.theme.InkSecondary
 import com.jf.checkin.ui.theme.PaperSunken
 import com.jf.checkin.ui.theme.PaperSurface
 import com.jf.checkin.ui.theme.Radii
-import com.jf.checkin.ui.theme.RedPen
 import com.jf.checkin.ui.theme.Spacing
 
 @Composable
@@ -143,7 +140,7 @@ internal fun GraderLoginDialog(
                         onLogout()
                         onDismiss()
                     }) {
-                        Text("退出登录", color = Danger)
+                        Text("退出工作台", color = Danger)
                     }
                 }
                 TextButton(onClick = onDismiss) {
@@ -156,11 +153,13 @@ internal fun GraderLoginDialog(
 
 @Composable
 internal fun GraderAiwenAuthDialog(
+    authStatus: GraderAuthStatus,
     hasLocalCreds: Boolean,
     isSyncing: Boolean,
     onDismiss: () -> Unit,
     onSyncLocal: () -> Unit,
-    onManualLogin: (String, String) -> Unit
+    onManualLogin: (String, String) -> Unit,
+    onLogoutAiwen: () -> Unit
 ) {
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
@@ -168,9 +167,44 @@ internal fun GraderAiwenAuthDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = PaperSurface,
-        title = { Text("登录云端爱问云教师账号", color = InkPrimary) },
+        title = { Text("爱问云教师账号", color = InkPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.Md)) {
+                if (authStatus.loggedIn) {
+                    Surface(
+                        color = PaperSunken,
+                        shape = RoundedCornerShape(Radii.Control),
+                        border = BorderStroke(1.dp, Hairline)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(Spacing.Md),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.Xs)
+                        ) {
+                            Text(
+                                text = "当前服务器已登录",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = InkSecondary
+                            )
+                            val display = listOf(authStatus.teacherName, authStatus.username, authStatus.deviceShortLabel)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · ")
+                            Text(
+                                text = display.ifBlank { "爱问云账号已在线" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = InkPrimary
+                            )
+                            Text(
+                                text = "切换账号会更新服务器当前工作台账号绑定的爱问云登录态。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkSecondary
+                            )
+                        }
+                    }
+                }
+
                 if (hasLocalCreds) {
                     Surface(
                         color = PaperSunken,
@@ -184,25 +218,29 @@ internal fun GraderAiwenAuthDialog(
                             verticalArrangement = Arrangement.spacedBy(Spacing.Sm)
                         ) {
                             Text(
-                                "检测到本机「爱问云课堂」已保存教师账密，可直接一键同步至批改服务器。",
+                                "本机「爱问云课堂」已保存教师账密，可直接同步到批改服务器。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = InkPrimary
                             )
-                            Button(
+                            OutlinedButton(
                                 onClick = {
                                     onSyncLocal()
                                     onDismiss()
                                 },
                                 enabled = !isSyncing,
-                                colors = ButtonDefaults.buttonColors(containerColor = RedPen, contentColor = InkOnDark),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("一键同步本机爱问云账号")
+                                Text("同步本机爱问云账号", color = InkPrimary)
                             }
                         }
                     }
                 }
-                Text("或手动输入爱问云教师账号密码：", style = MaterialTheme.typography.bodySmall, color = InkSecondary)
+
+                Text(
+                    if (authStatus.loggedIn) "切换到其他爱问云账号" else "输入爱问云教师账号密码",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = InkSecondary
+                )
                 OutlinedTextField(
                     value = user,
                     onValueChange = { user = it },
@@ -229,11 +267,24 @@ internal fun GraderAiwenAuthDialog(
                 enabled = !isSyncing && user.isNotBlank() && pass.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = InkPrimary, contentColor = InkOnDark)
             ) {
-                Text("手动登录")
+                Text(if (authStatus.loggedIn) "切换登录" else "登录")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("关闭", color = InkSecondary) }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.Xs)) {
+                if (authStatus.loggedIn) {
+                    TextButton(
+                        onClick = {
+                            onLogoutAiwen()
+                            onDismiss()
+                        },
+                        enabled = !isSyncing
+                    ) {
+                        Text("退出账号", color = Danger)
+                    }
+                }
+                TextButton(onClick = onDismiss) { Text("关闭", color = InkSecondary) }
+            }
         }
     )
 }
@@ -286,7 +337,7 @@ internal fun GraderWatcherDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(Spacing.Sm),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(Spacing.Xs)
                     ) {
                         Text(
                             text = if (snapshot.running) "状态：正在巡检中…" else "上次结果：${snapshot.lastStatus.ifBlank { "未运行" }}",
@@ -368,7 +419,7 @@ internal fun GraderWatcherDialog(
                     Button(
                         onClick = { onRunNow(false) },
                         enabled = !isUpdating && !snapshot.running,
-                        colors = ButtonDefaults.buttonColors(containerColor = RedPen, contentColor = InkOnDark),
+                        colors = ButtonDefaults.buttonColors(containerColor = InkPrimary, contentColor = InkOnDark),
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("立即巡检")
@@ -379,11 +430,7 @@ internal fun GraderWatcherDialog(
                     Text("最近日志", style = MaterialTheme.typography.labelMedium, color = InkSecondary)
                     Text(
                         text = snapshot.logs.takeLast(16).joinToString("\n"),
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp
-                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                         color = InkOnDark,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -438,7 +485,7 @@ internal fun GraderConfirmDialog(
                     onDismiss()
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isDanger) Danger else RedPen,
+                    containerColor = if (isDanger) Danger else InkPrimary,
                     contentColor = InkOnDark
                 )
             ) {

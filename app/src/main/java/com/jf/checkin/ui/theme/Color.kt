@@ -47,8 +47,8 @@ val DangerSoft = Color(0xFFFBEAE8)
 /** 状态徽章/中性 chip 底色 */
 val BadgeBackground = Color(0xFFF2EEE6)
 
-// 语义状态色：拉开各状态色相与明度差异，便于点名网格快速区分
-val StatusLateInk = Color(0xFFD97706)
+// 语义状态色：拉开各状态色相与明度差异，便于点名网格快速区分（均满足 >= 4.5:1 对比度）
+val StatusLateInk = Color(0xFF9A4A06)
 val StatusLeaveInk = Color(0xFF1D4ED8)
 val StatusLeaveReplayInk = Color(0xFF0F766E)
 val StatusOnlineInk = Color(0xFF7C3AED)

@@ -343,7 +343,7 @@ fun RollCallScreen(
                                 Icon(
                                     imageVector = Icons.Default.EditNote,
                                     contentDescription = null,
-                                    tint = RedPen
+                                    tint = InkSecondary
                                 )
                             },
                             onClick = {

@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,30 +78,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.jf.checkin.data.model.GraderHomework
 import com.jf.checkin.data.model.GraderJobStatus
 import com.jf.checkin.data.model.GraderPreviewPage
-import com.jf.checkin.data.model.GraderReviewCard
 import com.jf.checkin.ui.theme.BadgeBackground
 import com.jf.checkin.ui.theme.Danger
-import com.jf.checkin.ui.theme.DangerSoft
 import com.jf.checkin.ui.theme.Hairline
 import com.jf.checkin.ui.theme.InkOnDark
 import com.jf.checkin.ui.theme.InkPrimary
 import com.jf.checkin.ui.theme.InkSecondary
 import com.jf.checkin.ui.theme.InkTertiary
+import com.jf.checkin.ui.theme.NumericStyle
 import com.jf.checkin.ui.theme.PaperBackground
 import com.jf.checkin.ui.theme.PaperSunken
 import com.jf.checkin.ui.theme.PaperSurface
 import com.jf.checkin.ui.theme.Radii
 import com.jf.checkin.ui.theme.RedPen
 import com.jf.checkin.ui.theme.RedPenSoft
+import com.jf.checkin.ui.theme.Sizes
 import com.jf.checkin.ui.theme.Spacing
 import com.jf.checkin.ui.theme.StatusLateBg
 import com.jf.checkin.ui.theme.StatusLateInk
@@ -185,7 +186,11 @@ fun GraderScreen(
             Column(modifier = Modifier.background(PaperSurface)) {
                 TopAppBar(
                     title = {
-                        Column {
+                        Column(
+                            modifier = Modifier.clickable(enabled = !inDetail && state.isConnected) {
+                                showAiwenAuthDialog = true
+                            }
+                        ) {
                             Text(
                                 text = if (inDetail) state.selectedHomework?.title.orEmpty() else "AI 作业批改",
                                 style = MaterialTheme.typography.titleMedium,
@@ -198,7 +203,7 @@ fun GraderScreen(
                                 state.isConnected -> {
                                     val who = state.user?.displayName.orEmpty()
                                     val awy = if (state.auth.loggedIn) {
-                                        "爱问云已连" + if (state.auth.teacherName.isNotBlank()) "·${state.auth.teacherName}" else ""
+                                        "爱问云·${state.auth.teacherName.ifBlank { state.auth.username.ifBlank { "已连" } }}"
                                     } else {
                                         "爱问云未登录"
                                     }
@@ -207,13 +212,27 @@ fun GraderScreen(
                                 else -> "连接云端批改工作台"
                             }
                             if (sub.isNotBlank()) {
-                                Text(
-                                    text = sub,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (!inDetail && state.isConnected && !state.auth.loggedIn) RedPen else InkSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.Xs)
+                                ) {
+                                    Text(
+                                        text = sub,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (!inDetail && state.isConnected && !state.auth.loggedIn) RedPen else InkSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (!inDetail && state.isConnected) {
+                                        Icon(
+                                            imageVector = Icons.Default.SwapHoriz,
+                                            contentDescription = "切换爱问云账号",
+                                            tint = InkTertiary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     },
@@ -263,8 +282,8 @@ fun GraderScreen(
                         IconButton(onClick = { showLoginDialog = true }) {
                             Icon(
                                 imageVector = Icons.Default.AccountCircle,
-                                contentDescription = "服务器连接与账号",
-                                tint = if (state.isConnected) InkPrimary else RedPen
+                                contentDescription = "工作台服务器连接与账号",
+                                tint = if (state.isConnected) InkSecondary else RedPen
                             )
                         }
                     },
@@ -349,11 +368,13 @@ fun GraderScreen(
 
     if (showAiwenAuthDialog) {
         GraderAiwenAuthDialog(
+            authStatus = state.auth,
             hasLocalCreds = state.hasLocalAiwenCreds,
             isSyncing = state.isSyncingAiwenAuth,
             onDismiss = { showAiwenAuthDialog = false },
             onSyncLocal = { viewModel.syncLocalAiwenAccountToServer() },
-            onManualLogin = { u, p -> viewModel.loginAiwenOnServer(u, p) }
+            onManualLogin = { u, p -> viewModel.loginAiwenOnServer(u, p) },
+            onLogoutAiwen = { viewModel.logoutAiwenOnServer() }
         )
     }
 
@@ -427,24 +448,32 @@ private fun GraderWelcomeConnectCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(Spacing.Xl),
+                modifier = Modifier.padding(Spacing.Xxl),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Spacing.Md)
             ) {
-                Icon(
-                    imageVector = Icons.Default.EditNote,
-                    contentDescription = null,
-                    tint = RedPen,
-                    modifier = Modifier.size(44.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(Radii.Control),
+                    color = RedPenSoft,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.EditNote,
+                            contentDescription = null,
+                            tint = RedPen,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
                 Text(
-                    text = "爱问云 AI 自动批改工作台",
+                    text = "爱问云 AI 批改工作台",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = InkPrimary
                 )
                 Text(
-                    text = "连接你部署在云端的批改后端，手机端随时发起 AI 批改、查看红黄绿灯卷面预演、微调分数评语并一键落库。",
+                    text = "连接云端批改服务，随时发起批量判卷、查看红笔预演并复核落库。",
                     style = MaterialTheme.typography.bodySmall,
                     color = InkSecondary
                 )
@@ -452,18 +481,25 @@ private fun GraderWelcomeConnectCard(
                     Text(errorText, style = MaterialTheme.typography.bodySmall, color = Danger)
                 }
                 if (isInitializing) {
-                    CircularProgressIndicator(color = RedPen)
+                    CircularProgressIndicator(color = InkPrimary, strokeWidth = 2.dp)
                 } else {
                     Button(
                         onClick = onOpenLogin,
                         colors = ButtonDefaults.buttonColors(containerColor = InkPrimary, contentColor = InkOnDark),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(Sizes.ControlHeight)
                     ) {
                         Text(if (serverUrl.isBlank()) "配置并登录工作台" else "重新登录 / 修改服务器")
                     }
                     if (serverUrl.isNotBlank()) {
-                        OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
-                            Text("重试连接 ($serverUrl)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        OutlinedButton(
+                            onClick = onRetry,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(Sizes.ControlHeight)
+                        ) {
+                            Text("重试连接", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -472,7 +508,6 @@ private fun GraderWelcomeConnectCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GraderHomeworkListView(
     state: GraderUiState,
@@ -509,7 +544,7 @@ private fun GraderHomeworkListView(
                 Surface(
                     shape = RoundedCornerShape(Radii.Card),
                     color = RedPenSoft,
-                    border = BorderStroke(1.dp, RedPen.copy(alpha = 0.35f)),
+                    border = BorderStroke(1.dp, RedPen.copy(alpha = 0.28f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -526,9 +561,14 @@ private fun GraderHomeworkListView(
                         ) {
                             Icon(Icons.Default.CloudOff, contentDescription = null, tint = RedPen, modifier = Modifier.size(20.dp))
                             Column {
-                                Text("云端爱问云尚未登录", style = MaterialTheme.typography.labelLarge, color = RedPen, fontWeight = FontWeight.Bold)
                                 Text(
-                                    if (state.hasLocalAiwenCreds) "可一键同步本机已保存的爱问云账密" else "点击登录爱问云教师账号以拉取作业",
+                                    text = "云端爱问云尚未登录",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = RedPen,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (state.hasLocalAiwenCreds) "可一键同步本机已保存的爱问云账密" else "登录爱问云教师账号以拉取待批作业",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = InkSecondary
                                 )
@@ -536,10 +576,11 @@ private fun GraderHomeworkListView(
                         }
                         Button(
                             onClick = onOpenAiwenAuth,
-                            colors = ButtonDefaults.buttonColors(containerColor = RedPen, contentColor = InkOnDark),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            colors = ButtonDefaults.buttonColors(containerColor = InkPrimary, contentColor = InkOnDark),
+                            contentPadding = PaddingValues(horizontal = Spacing.Md, vertical = Spacing.Xs),
+                            modifier = Modifier.height(Sizes.CompactControlHeight)
                         ) {
-                            Text("去登录", fontSize = 12.sp)
+                            Text("去登录", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -578,24 +619,22 @@ private fun GraderHomeworkListView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
                             SmallToggleChip("按班级", state.groupMode == "class") { viewModel.setGroupMode("class") }
                             SmallToggleChip("按同套作业", state.groupMode == "task") { viewModel.setGroupMode("task") }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            SmallToggleChip(
-                                text = if (state.multiSelectMode) "退出多选" else "多选批量",
-                                selected = state.multiSelectMode,
-                                onClick = { viewModel.toggleMultiSelectMode() }
-                            )
-                        }
+                        SmallToggleChip(
+                            text = if (state.multiSelectMode) "退出多选" else "多选批量",
+                            selected = state.multiSelectMode,
+                            onClick = { viewModel.toggleMultiSelectMode() }
+                        )
                     }
 
                     OutlinedTextField(
                         value = state.searchQuery,
                         onValueChange = { viewModel.setSearchQuery(it) },
-                        placeholder = { Text("搜索班级、专题或作业标题…") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        placeholder = { Text("搜索班级或作业") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         trailingIcon = {
                             if (state.searchQuery.isNotEmpty()) {
                                 IconButton(onClick = { viewModel.setSearchQuery("") }) {
@@ -607,26 +646,26 @@ private fun GraderHomeworkListView(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val dayOpts = listOf(14 to "近14天", 30 to "近30天", 90 to "近90天", 180 to "近180天", 0 to "全部")
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
+                        val dayOpts = listOf(14 to "近 14 天", 30 to "近 30 天", 90 to "近 90 天", 180 to "近 180 天", 0 to "全部")
                         items(dayOpts) { (d, lbl) ->
                             FilterChip(
                                 selected = state.lookbackDays == d,
                                 onClick = { viewModel.setLookbackDays(d) },
-                                label = { Text(lbl, fontSize = 12.sp) }
+                                label = { Text(lbl, style = MaterialTheme.typography.labelMedium) }
                             )
                         }
                         item {
                             FilterChip(
                                 selected = state.includeAllHomeworks,
                                 onClick = { viewModel.setIncludeAllHomeworks(!state.includeAllHomeworks) },
-                                label = { Text("含已批完", fontSize = 12.sp) }
+                                label = { Text("含已批完", style = MaterialTheme.typography.labelMedium) }
                             )
                         }
                     }
 
                     if (courses.size > 1) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
                             item {
                                 SmallToggleChip("全部课程", state.courseFilter.isBlank()) { viewModel.setCourseFilter("") }
                             }
@@ -643,7 +682,7 @@ private fun GraderHomeworkListView(
             item(key = "loading-hw") {
                 Box(modifier = Modifier.fillMaxWidth().padding(Spacing.Xxl), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
-                        CircularProgressIndicator(color = RedPen)
+                        CircularProgressIndicator(color = InkPrimary, strokeWidth = 2.dp)
                         Text("正在拉取作业列表…", style = MaterialTheme.typography.bodySmall, color = InkSecondary)
                     }
                 }
@@ -669,7 +708,7 @@ private fun GraderHomeworkListView(
                         )
                         if (!state.includeAllHomeworks) {
                             TextButton(onClick = { viewModel.setLookbackDays(180) }) {
-                                Text("扩大到近 180 天查看", color = RedPen)
+                                Text("扩大到近 180 天查看", color = InkPrimary)
                             }
                         }
                     }
@@ -682,14 +721,14 @@ private fun GraderHomeworkListView(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = Spacing.Xs, bottom = 2.dp),
+                            .padding(top = Spacing.Sm),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = groupHeader,
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = InkSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -698,9 +737,9 @@ private fun GraderHomeworkListView(
                         if (grpPending > 0) {
                             Text(
                                 text = "待批 $grpPending 人",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                 color = RedPen,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
@@ -740,8 +779,8 @@ private fun HomeworkRowCard(
         shape = RoundedCornerShape(Radii.Card),
         color = PaperSurface,
         border = BorderStroke(
-            width = if (checked) 1.5.dp else 1.dp,
-            color = if (checked) RedPen else Hairline
+            width = 1.dp,
+            color = if (checked) InkPrimary else Hairline
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -757,7 +796,7 @@ private fun HomeworkRowCard(
             if (multiSelectMode) {
                 Checkbox(checked = checked, onCheckedChange = { onClick() })
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.Xs)) {
                 Text(
                     text = hw.title,
                     style = MaterialTheme.typography.titleSmall,
@@ -770,12 +809,12 @@ private fun HomeworkRowCard(
                     text = listOf(hw.groupName, hw.handoutTrackLabel, hw.createTimeText)
                         .filter { it.isNotBlank() }
                         .joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = InkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.Sm), verticalAlignment = Alignment.CenterVertically) {
                     if (matchedKeyTitle.isNotBlank()) {
                         SmallPill("答案就绪", StatusLeaveReplayBg, StatusLeaveReplayInk)
                     }
@@ -795,17 +834,25 @@ private fun HomeworkRowCard(
                 if (hw.ungraded > 0) {
                     Text(
                         text = "${hw.ungraded}",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        style = NumericStyle.copy(
+                            fontSize = MaterialTheme.typography.titleLarge.fontSize,
+                            lineHeight = MaterialTheme.typography.titleLarge.lineHeight,
+                            fontWeight = FontWeight.SemiBold
+                        ),
                         color = RedPen
                     )
                     Text("待批", style = MaterialTheme.typography.labelSmall, color = InkTertiary)
                 } else {
-                    Text("已批完", style = MaterialTheme.typography.labelMedium, color = StatusLeaveReplayInk, fontWeight = FontWeight.Medium)
+                    Text(
+                        text = "已批完",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = StatusLeaveReplayInk,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
                 Text(
                     text = "${hw.submitted}/${hw.total}",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = InkTertiary
                 )
             }
@@ -827,7 +874,7 @@ private fun BatchSelectionBottomBar(
     Surface(
         color = PaperSurface,
         border = BorderStroke(1.dp, Hairline),
-        shadowElevation = 6.dp,
+        shadowElevation = 4.dp,
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
@@ -845,13 +892,17 @@ private fun BatchSelectionBottomBar(
             ) {
                 Text(
                     text = "已选 $selectedCount 份 · 约 $totalPending 人待批",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     color = InkPrimary,
                     fontWeight = FontWeight.SemiBold
                 )
                 Row {
-                    TextButton(onClick = onSelectAllPending) { Text("全选待批", color = InkPrimary, fontSize = 12.sp) }
-                    TextButton(onClick = onClear) { Text("清空", color = InkSecondary, fontSize = 12.sp) }
+                    TextButton(onClick = onSelectAllPending) {
+                        Text("全选待批", color = InkPrimary, style = MaterialTheme.typography.labelMedium)
+                    }
+                    TextButton(onClick = onClear) {
+                        Text("清空", color = InkSecondary, style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
             Row(
@@ -867,8 +918,10 @@ private fun BatchSelectionBottomBar(
                 Button(
                     onClick = onStartBatch,
                     enabled = selectedCount > 0 && !isBusy,
-                    colors = ButtonDefaults.buttonColors(containerColor = RedPen, contentColor = InkOnDark),
-                    modifier = Modifier.weight(1f)
+                    colors = ButtonDefaults.buttonColors(containerColor = InkPrimary, contentColor = InkOnDark),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(Sizes.ControlHeight)
                 ) {
                     Text(if (autoCommitEach) "批量批改并提交 ($selectedCount)" else "开始批量批改 ($selectedCount)")
                 }
@@ -964,14 +1017,14 @@ private fun GraderDetailView(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
                             Text("改完自动提交", style = MaterialTheme.typography.labelMedium, color = InkPrimary)
                             Switch(
                                 checked = state.autoCommitEach,
                                 onCheckedChange = { viewModel.toggleAutoCommitEach() }
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.Xs)) {
                             listOf("green" to "绿", "yellow" to "黄", "red" to "红").forEach { (k, lbl) ->
                                 SmallToggleChip(
                                     text = lbl,
@@ -982,7 +1035,7 @@ private fun GraderDetailView(
                         }
                     }
 
-                    // 主按钮行
+                    // 主按钮行（静默墨黑主按钮，克制红笔原则）
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(Spacing.Sm)
@@ -997,17 +1050,20 @@ private fun GraderDetailView(
                         Button(
                             onClick = { viewModel.startSingleRun() },
                             enabled = !state.isJobRunning,
-                            colors = ButtonDefaults.buttonColors(containerColor = RedPen, contentColor = InkOnDark),
-                            modifier = Modifier.weight(1f)
+                            colors = ButtonDefaults.buttonColors(containerColor = InkPrimary, contentColor = InkOnDark),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(Sizes.ControlHeight)
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(Spacing.Xs))
                             Text(runBtnText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (state.isJobRunning) {
                             OutlinedButton(
                                 onClick = { viewModel.cancelActiveJob() },
-                                border = BorderStroke(1.dp, Danger)
+                                border = BorderStroke(1.dp, Danger),
+                                modifier = Modifier.height(Sizes.ControlHeight)
                             ) {
                                 Icon(Icons.Default.Stop, contentDescription = null, tint = Danger, modifier = Modifier.size(16.dp))
                                 Text("取消", color = Danger)
@@ -1020,7 +1076,7 @@ private fun GraderDetailView(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { viewModel.toggleConfigExpanded() }
-                            .padding(top = 4.dp),
+                            .padding(top = Spacing.Xs),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1036,17 +1092,18 @@ private fun GraderDetailView(
                             imageVector = if (state.configExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             contentDescription = null,
                             tint = InkSecondary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
 
                     if (state.configExpanded) {
                         HorizontalDivider(color = Hairline)
-                        // 标准答案库选择
                         Box(modifier = Modifier.fillMaxWidth()) {
                             OutlinedButton(
                                 onClick = { keyMenuExpanded = true },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(Sizes.ControlHeight),
                                 shape = RoundedCornerShape(Radii.Control)
                             ) {
                                 Text(
@@ -1071,7 +1128,7 @@ private fun GraderDetailView(
                                 )
                                 state.learnedKeys.forEach { k ->
                                     DropdownMenuItem(
-                                        text = { Text("${k.title}（${k.questionCount}题）", color = InkPrimary) },
+                                        text = { Text("${k.title}（${k.questionCount} 题）", color = InkPrimary) },
                                         onClick = {
                                             keyMenuExpanded = false
                                             viewModel.setSelectedAnswerKey(k.keyId)
@@ -1081,7 +1138,6 @@ private fun GraderDetailView(
                             }
                         }
 
-                        // 模型与并发选择
                         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.Sm), modifier = Modifier.fillMaxWidth()) {
                             val curModelLabel = state.models.find { it.id == state.selectedModel }?.label ?: state.selectedModel
                             Box(modifier = Modifier.weight(1f)) {
@@ -1089,14 +1145,16 @@ private fun GraderDetailView(
                                     onClick = { if (state.user?.isAdmin == true) modelMenuExpanded = true },
                                     enabled = state.user?.isAdmin == true,
                                     shape = RoundedCornerShape(Radii.Control),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(Sizes.CompactControlHeight)
                                 ) {
                                     Text(
                                         text = curModelLabel.ifBlank { "默认模型" },
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = InkPrimary,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        fontSize = 12.sp
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 DropdownMenu(
@@ -1115,7 +1173,7 @@ private fun GraderDetailView(
                                     }
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.Xs), verticalAlignment = Alignment.CenterVertically) {
                                 listOf(1, 2, 3).forEach { c ->
                                     SmallToggleChip("${c}并发", state.concurrency == c) { viewModel.setConcurrency(c) }
                                 }
@@ -1126,7 +1184,7 @@ private fun GraderDetailView(
                             value = state.extraInstructions,
                             onValueChange = { viewModel.setExtraInstructions(it) },
                             label = { Text("老师补充批改要求（选填）") },
-                            placeholder = { Text("例如：第4题选做，未做不扣分") },
+                            placeholder = { Text("例如：第 4 题选做，未做不扣分") },
                             maxLines = 3,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1169,8 +1227,8 @@ private fun GraderDetailView(
                     ) {
                         Text(
                             text = if (hasNewOnlinePending) "上次批改留档（${effCards.size} 人）" else "卷面审阅与提交（${effCards.size} 人）",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.SemiBold,
                             color = InkPrimary
                         )
                         if (state.dirtyEdits.isNotEmpty()) {
@@ -1182,10 +1240,10 @@ private fun GraderDetailView(
                         Surface(
                             shape = RoundedCornerShape(Radii.Control),
                             color = StatusLateBg,
-                            border = BorderStroke(1.dp, StatusLateInk.copy(alpha = 0.35f)),
+                            border = BorderStroke(1.dp, StatusLateInk.copy(alpha = 0.28f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(Spacing.Sm), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(modifier = Modifier.padding(Spacing.Sm), verticalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
                                 Text(
                                     text = "检测到本班有 ${hw.ungraded} 位新提交待批改（上次批改的 $auditedCnt 人已全部落库）。",
                                     style = MaterialTheme.typography.bodySmall,
@@ -1193,14 +1251,14 @@ private fun GraderDetailView(
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
                                     OutlinedButton(onClick = { viewModel.toggleArchiveExpanded(hw.zuoyeId) }) {
-                                        Text(if (archiveCollapsed) "展开回看留档" else "收起留档", fontSize = 12.sp)
+                                        Text(if (archiveCollapsed) "展开回看留档" else "收起留档", style = MaterialTheme.typography.labelMedium)
                                     }
                                     Button(
                                         onClick = { viewModel.startSingleRun() },
                                         enabled = !state.isJobRunning,
-                                        colors = ButtonDefaults.buttonColors(containerColor = RedPen, contentColor = InkOnDark)
+                                        colors = ButtonDefaults.buttonColors(containerColor = InkPrimary, contentColor = InkOnDark)
                                     ) {
-                                        Text("批改新增 ${hw.ungraded} 人", fontSize = 12.sp)
+                                        Text("批改新增 ${hw.ungraded} 人", style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
                             }
@@ -1210,7 +1268,7 @@ private fun GraderDetailView(
                         Surface(
                             shape = RoundedCornerShape(Radii.Control),
                             color = StatusLeaveReplayBg,
-                            border = BorderStroke(1.dp, StatusLeaveReplayInk.copy(alpha = 0.35f)),
+                            border = BorderStroke(1.dp, StatusLeaveReplayInk.copy(alpha = 0.28f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -1222,10 +1280,10 @@ private fun GraderDetailView(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Icon(Icons.Default.CloudDone, contentDescription = null, tint = StatusLeaveReplayInk, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.CloudDone, contentDescription = null, tint = StatusLeaveReplayInk, modifier = Modifier.size(16.dp))
                                     Text(
                                         text = "本班已全部提交（落库 $auditedCnt 人${if (skippedCnt > 0) "，跳过 $skippedCnt 人" else ""}）",
                                         style = MaterialTheme.typography.bodySmall,
@@ -1234,7 +1292,12 @@ private fun GraderDetailView(
                                 }
                                 if (nextHw != null) {
                                     TextButton(onClick = { onSelectNextPending(nextHw) }) {
-                                        Text("下一份待批", color = StatusLeaveReplayInk, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(
+                                            "下一份待批",
+                                            color = StatusLeaveReplayInk,
+                                            fontWeight = FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
                                     }
                                 }
                             }
@@ -1242,7 +1305,7 @@ private fun GraderDetailView(
                     }
 
                     if (effCards.isNotEmpty() && !archiveCollapsed) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
                             val itemsFilter = listOf(
                                 Triple(GraderLightFilter.ALL, "全部", effCards.size),
                                 Triple(GraderLightFilter.RED, "红灯", redCnt),
@@ -1253,7 +1316,7 @@ private fun GraderDetailView(
                                 FilterChip(
                                     selected = state.lightFilter == f,
                                     onClick = { viewModel.setLightFilter(f) },
-                                    label = { Text("$lbl $cnt", fontSize = 12.sp) }
+                                    label = { Text("$lbl $cnt", style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")) }
                                 )
                             }
                             if (greenCnt > 0) {
@@ -1261,7 +1324,7 @@ private fun GraderDetailView(
                                     FilterChip(
                                         selected = state.collapseGreen,
                                         onClick = { viewModel.toggleCollapseGreen() },
-                                        label = { Text(if (state.collapseGreen) "展开绿灯" else "折叠绿灯", fontSize = 12.sp) }
+                                        label = { Text(if (state.collapseGreen) "展开绿灯" else "折叠绿灯", style = MaterialTheme.typography.labelMedium) }
                                     )
                                 }
                             }
@@ -1275,7 +1338,10 @@ private fun GraderDetailView(
                                 onClick = { viewModel.savePendingEdits() },
                                 enabled = state.dirtyEdits.isNotEmpty() && !state.isSavingReview && !state.isJobRunning
                             ) {
-                                Text(if (state.isSavingReview) "保存中…" else "保存修改 (${state.dirtyEdits.size})", fontSize = 12.sp)
+                                Text(
+                                    if (state.isSavingReview) "保存中…" else "保存修改 (${state.dirtyEdits.size})",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
                             }
                             if (pendingGreenCount > 0 && pendingGreenCount < pendingCommitCards.size) {
                                 OutlinedButton(
@@ -1290,7 +1356,7 @@ private fun GraderDetailView(
                                     },
                                     enabled = !state.isJobRunning
                                 ) {
-                                    Text("仅交绿灯 ($pendingGreenCount)", fontSize = 12.sp)
+                                    Text("仅交绿灯 ($pendingGreenCount)", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                             Button(
@@ -1306,10 +1372,10 @@ private fun GraderDetailView(
                                 colors = ButtonDefaults.buttonColors(containerColor = InkPrimary, contentColor = InkOnDark)
                             ) {
                                 Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
+                                Spacer(Modifier.width(Spacing.Xs))
                                 Text(
                                     if (pendingCommitCards.isEmpty()) "已全部提交" else "提交本班 (${pendingCommitCards.size})",
-                                    fontSize = 12.sp
+                                    style = MaterialTheme.typography.labelMedium
                                 )
                             }
                         }
@@ -1322,7 +1388,7 @@ private fun GraderDetailView(
         if (state.isLoadingReview && effCards.isEmpty()) {
             item(key = "loading-review") {
                 Box(modifier = Modifier.fillMaxWidth().padding(Spacing.Xl), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = RedPen)
+                    CircularProgressIndicator(color = InkPrimary, strokeWidth = 2.dp)
                 }
             }
         } else if (effCards.isEmpty()) {
@@ -1380,10 +1446,14 @@ private fun GraderDetailView(
 }
 
 @Composable
-private fun MetricMini(label: String, value: String, color: androidx.compose.ui.graphics.Color) {
+private fun MetricMini(label: String, value: String, color: Color) {
     Column(horizontalAlignment = Alignment.Start) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = InkTertiary)
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
+        Text(
+            text = value,
+            style = NumericStyle.copy(fontWeight = FontWeight.SemiBold),
+            color = color
+        )
     }
 }
 
@@ -1406,7 +1476,7 @@ private fun ActiveJobBanner(
     Surface(
         shape = RoundedCornerShape(Radii.Card),
         color = PaperSurface,
-        border = BorderStroke(1.dp, if (isRunning) StatusLateInk.copy(alpha = 0.5f) else Hairline),
+        border = BorderStroke(1.dp, if (isRunning) StatusLateInk.copy(alpha = 0.45f) else Hairline),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -1422,15 +1492,15 @@ private fun ActiveJobBanner(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(dotColor))
+                    Box(modifier = Modifier.size(Spacing.Sm).clip(CircleShape).background(dotColor))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = title.ifBlank { job.currentLabel.ifBlank { "后台任务" } },
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
                             color = InkPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1443,16 +1513,20 @@ private fun ActiveJobBanner(
                             if (job.autoCommittedCount > 0) add("已交 ${job.autoCommittedCount}")
                             add("${job.elapsedSeconds.toInt()}s")
                         }.joinToString(" · ")
-                        Text(detail, style = MaterialTheme.typography.bodySmall, color = InkSecondary)
+                        Text(
+                            text = detail,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = InkSecondary
+                        )
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isRunning) {
                         TextButton(onClick = onCancel) {
-                            Text("取消", color = Danger, fontSize = 12.sp)
+                            Text("取消", color = Danger, style = MaterialTheme.typography.labelMedium)
                         }
                     }
-                    IconButton(onClick = onToggleLogs, modifier = Modifier.size(30.dp)) {
+                    IconButton(onClick = onToggleLogs, modifier = Modifier.size(32.dp)) {
                         Icon(
                             imageVector = if (logsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             contentDescription = "展开日志",
@@ -1474,15 +1548,15 @@ private fun ActiveJobBanner(
                 if (progress != null) {
                     LinearProgressIndicator(
                         progress = { progress },
-                        color = RedPen,
+                        color = InkPrimary,
                         trackColor = PaperSunken,
-                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
+                        modifier = Modifier.fillMaxWidth().height(Spacing.Xs).clip(RoundedCornerShape(2.dp))
                     )
                 } else {
                     LinearProgressIndicator(
-                        color = RedPen,
+                        color = InkPrimary,
                         trackColor = PaperSunken,
-                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
+                        modifier = Modifier.fillMaxWidth().height(Spacing.Xs).clip(RoundedCornerShape(2.dp))
                     )
                 }
             }
@@ -1490,7 +1564,7 @@ private fun ActiveJobBanner(
             if (logs.isNotEmpty() && !logsExpanded) {
                 Text(
                     text = logs.last(),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                     color = InkTertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1499,13 +1573,13 @@ private fun ActiveJobBanner(
 
             if (logsExpanded) {
                 if (job.batchQueue.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.Xs)) {
                         job.batchQueue.forEachIndexed { i, q ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(PaperBackground, RoundedCornerShape(Radii.Chip))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    .padding(horizontal = Spacing.Sm, vertical = Spacing.Xs),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -1517,7 +1591,7 @@ private fun ActiveJobBanner(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
                                     Text(
                                         text = when (q.status) {
                                             "done" -> "完成 ${q.completedStudents}人"
@@ -1526,7 +1600,7 @@ private fun ActiveJobBanner(
                                             "cancelled" -> "已取消"
                                             else -> "排队"
                                         },
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                         color = when (q.status) {
                                             "done" -> StatusLeaveReplayInk
                                             "running" -> StatusLateInk
@@ -1538,8 +1612,8 @@ private fun ActiveJobBanner(
                                         Text(
                                             text = "查看",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = RedPen,
-                                            fontWeight = FontWeight.Bold,
+                                            color = InkPrimary,
+                                            fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.clickable { onOpenQueueHomework(q.zuoyeId) }
                                         )
                                     }
@@ -1552,11 +1626,7 @@ private fun ActiveJobBanner(
                 if (logs.isNotEmpty()) {
                     Text(
                         text = logs.takeLast(30).joinToString("\n"),
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp
-                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                         color = InkOnDark,
                         modifier = Modifier
                             .fillMaxWidth()

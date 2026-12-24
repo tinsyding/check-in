@@ -393,7 +393,7 @@ fun AiwenScreen(
                                         ),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(46.dp)
+                                            .height(44.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.CloudUpload,
@@ -409,7 +409,7 @@ fun AiwenScreen(
                                         shape = RoundedCornerShape(Radii.Control),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(46.dp)
+                                            .height(44.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.PictureAsPdf,
@@ -437,7 +437,7 @@ fun AiwenScreen(
                                         border = BorderStroke(1.dp, Hairline),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(46.dp)
+                                            .height(44.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.CreateNewFolder,
@@ -459,7 +459,7 @@ fun AiwenScreen(
                                         shape = RoundedCornerShape(Radii.Control),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(46.dp)
+                                            .height(44.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.VideoCall,
@@ -487,7 +487,7 @@ fun AiwenScreen(
                                         border = BorderStroke(1.dp, Hairline),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(46.dp)
+                                            .height(44.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.CreateNewFolder,
@@ -509,7 +509,7 @@ fun AiwenScreen(
                                         shape = RoundedCornerShape(Radii.Control),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(46.dp)
+                                            .height(44.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.UploadFile,

@@ -2,7 +2,6 @@ package com.jf.checkin.ui.grader
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -13,11 +12,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,7 +65,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
@@ -81,12 +77,14 @@ import com.jf.checkin.ui.theme.InkOnDark
 import com.jf.checkin.ui.theme.InkPrimary
 import com.jf.checkin.ui.theme.InkSecondary
 import com.jf.checkin.ui.theme.InkTertiary
+import com.jf.checkin.ui.theme.NumericStyle
 import com.jf.checkin.ui.theme.PaperBackground
 import com.jf.checkin.ui.theme.PaperSunken
 import com.jf.checkin.ui.theme.PaperSurface
 import com.jf.checkin.ui.theme.Radii
 import com.jf.checkin.ui.theme.RedPen
 import com.jf.checkin.ui.theme.RedPenSoft
+import com.jf.checkin.ui.theme.Sizes
 import com.jf.checkin.ui.theme.Spacing
 import com.jf.checkin.ui.theme.StatusLateBg
 import com.jf.checkin.ui.theme.StatusLateInk
@@ -105,12 +103,6 @@ internal fun lightColor(light: String): Color = when (light.lowercase()) {
     "red" -> RedPen
     "yellow" -> StatusLateInk
     else -> StatusLeaveReplayInk
-}
-
-internal fun lightBgColor(light: String): Color = when (light.lowercase()) {
-    "red" -> RedPenSoft
-    "yellow" -> StatusLateBg
-    else -> StatusLeaveReplayBg
 }
 
 internal fun lightLabel(light: String): String = when (light.lowercase()) {
@@ -152,13 +144,13 @@ internal fun GraderReviewCardItem(
         shape = RoundedCornerShape(Radii.Card),
         color = PaperSurface,
         border = BorderStroke(
-            width = if (isDirty) 1.5.dp else 1.dp,
+            width = 1.dp,
             color = if (isDirty) StatusLateInk else Hairline
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // 顶部卡片头（带灯色条）
+            // 顶部卡片头
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -175,28 +167,31 @@ internal fun GraderReviewCardItem(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(10.dp)
+                            .size(Spacing.Sm)
                             .clip(CircleShape)
                             .background(accent)
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.Sm)
                         ) {
                             Text(
                                 text = card.studentName.ifBlank { card.studentId },
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = InkPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${card.score ?: "-"} 分",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = accent,
-                                fontWeight = FontWeight.Bold
+                                style = NumericStyle.copy(
+                                    fontSize = MaterialTheme.typography.labelLarge.fontSize,
+                                    lineHeight = MaterialTheme.typography.labelLarge.lineHeight,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = accent
                             )
                             if (committed) {
                                 SmallPill("已提交", StatusLeaveReplayBg, StatusLeaveReplayInk)
@@ -209,7 +204,7 @@ internal fun GraderReviewCardItem(
                         }
                         Text(
                             text = "${lightLabel(card.trafficLight)} · 对 ${card.correctCount} · 错 ${card.wrongCount} · 半 ${card.halfCount}",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = InkSecondary
                         )
                     }
@@ -219,18 +214,21 @@ internal fun GraderReviewCardItem(
                         Button(
                             onClick = onSingleCommit,
                             enabled = !isBusy && !card.skip,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = Spacing.Md, vertical = Spacing.Xs),
                             colors = ButtonDefaults.buttonColors(containerColor = InkPrimary, contentColor = InkOnDark),
                             modifier = Modifier.height(32.dp)
                         ) {
-                            Text(if (card.skip) "已跳过" else "提交", fontSize = 12.sp)
+                            Text(
+                                text = if (card.skip) "已跳过" else "提交",
+                                style = MaterialTheme.typography.labelMedium
+                            )
                         }
                     }
                     Icon(
                         imageVector = if (isCollapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
                         contentDescription = "展开或折叠",
                         tint = InkSecondary,
-                        modifier = Modifier.padding(start = 4.dp)
+                        modifier = Modifier.padding(start = Spacing.Xs)
                     )
                 }
             }
@@ -246,14 +244,17 @@ internal fun GraderReviewCardItem(
                 verticalArrangement = Arrangement.spacedBy(Spacing.Md)
             ) {
                 if (card.flags.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.Xs)
+                    ) {
                         card.flags.forEach { flag ->
                             SmallPill(flag, RedPenSoft, RedPen)
                         }
                     }
                 }
 
-                // 卷面预演图区
+                // 卷面预演图区（本页唯一视觉焦点）
                 if (card.previews.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -261,11 +262,11 @@ internal fun GraderReviewCardItem(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "卷面预演（${card.previews.size} 页，点击放大）",
+                            text = "卷面预演（${card.previews.size} 页）",
                             style = MaterialTheme.typography.labelMedium,
                             color = InkSecondary
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
                             SmallToggleChip(
                                 text = "红笔预演",
                                 selected = !showRawImages,
@@ -290,26 +291,26 @@ internal fun GraderReviewCardItem(
                                 shape = RoundedCornerShape(Radii.Control),
                                 color = PaperBackground,
                                 border = BorderStroke(1.dp, Hairline),
-                                modifier = Modifier.width(230.dp)
+                                modifier = Modifier.width(232.dp)
                             ) {
                                 Column {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            .padding(horizontal = Spacing.Sm, vertical = Spacing.Xs),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
                                             text = "第 ${pg.page} 页" + if (pg.rotateDeg != 0) " · ${pg.rotateDeg}°" else "",
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                             color = InkSecondary
                                         )
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             if (!committed) {
                                                 IconButton(
                                                     onClick = { onRotatePage(pg.page) },
-                                                    modifier = Modifier.size(26.dp)
+                                                    modifier = Modifier.size(28.dp)
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.AutoMirrored.Filled.RotateRight,
@@ -321,7 +322,7 @@ internal fun GraderReviewCardItem(
                                             }
                                             IconButton(
                                                 onClick = { onOpenLightbox(card.previews, idx, card.studentName) },
-                                                modifier = Modifier.size(26.dp)
+                                                modifier = Modifier.size(28.dp)
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.ZoomIn,
@@ -349,8 +350,8 @@ internal fun GraderReviewCardItem(
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(270.dp)
-                                            .background(Color.White)
+                                            .height(272.dp)
+                                            .background(PaperSurface)
                                             .clickable { onOpenLightbox(card.previews, idx, card.studentName) }
                                     )
                                 }
@@ -387,7 +388,7 @@ internal fun GraderReviewCardItem(
                             shape = RoundedCornerShape(Radii.Control),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
+                                .height(48.dp)
                         ) {
                             Text("评优：${card.grade}", color = InkPrimary, maxLines = 1)
                         }
@@ -448,7 +449,10 @@ internal fun GraderReviewCardItem(
                 )
 
                 if (!committed && quickComments.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.Sm)
+                    ) {
                         quickComments.take(6).forEach { phrase ->
                             Surface(
                                 shape = RoundedCornerShape(Radii.Chip),
@@ -465,7 +469,7 @@ internal fun GraderReviewCardItem(
                                     color = InkSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = Spacing.Sm, vertical = Spacing.Xs)
                                 )
                             }
                         }
@@ -499,7 +503,7 @@ internal fun GraderReviewCardItem(
                                     imageVector = if (showQuestions) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                     contentDescription = null,
                                     tint = InkSecondary,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                             if (showQuestions) {
@@ -515,10 +519,10 @@ internal fun GraderReviewCardItem(
                                     ) {
                                         Text(
                                             text = q.qid,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            fontWeight = FontWeight.SemiBold,
                                             color = InkPrimary,
-                                            modifier = Modifier.width(42.dp)
+                                            modifier = Modifier.width(44.dp)
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
                                             if (q.studentAnswer.isNotBlank()) {
@@ -576,8 +580,8 @@ private fun VerdictCycleButton(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = fg,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = Spacing.Sm, vertical = Spacing.Xs)
             )
         }
         DropdownMenu(
@@ -609,7 +613,7 @@ internal fun SmallPill(text: String, bg: Color, fg: Color) {
             style = MaterialTheme.typography.labelSmall,
             color = fg,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            modifier = Modifier.padding(horizontal = Spacing.Sm, vertical = 2.dp)
         )
     }
 }
@@ -619,14 +623,20 @@ internal fun SmallToggleChip(text: String, selected: Boolean, onClick: () -> Uni
     Surface(
         shape = RoundedCornerShape(Radii.Chip),
         color = if (selected) InkPrimary else PaperSunken,
-        modifier = Modifier.clickable { onClick() }
+        modifier = Modifier
+            .height(28.dp)
+            .clickable { onClick() }
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (selected) InkOnDark else InkSecondary,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = Spacing.Sm)
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) InkOnDark else InkSecondary
+            )
+        }
     }
 }
 
@@ -660,7 +670,7 @@ internal fun GraderImageLightbox(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.94f))
+                .background(InkPrimary.copy(alpha = 0.94f))
         ) {
             val req = remember(fullUrl, bearerToken) {
                 ImageRequest.Builder(context)
@@ -708,7 +718,7 @@ internal fun GraderImageLightbox(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
-                    .background(Color.Black.copy(alpha = 0.65f))
+                    .background(InkPrimary.copy(alpha = 0.72f))
                     .padding(horizontal = Spacing.Md, vertical = Spacing.Sm),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -716,25 +726,25 @@ internal fun GraderImageLightbox(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "$studentName · 第 ${page.page} 页 (${idx + 1}/${pages.size})",
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleSmall,
+                        color = InkOnDark,
+                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = (if (showRaw) "原始照片" else "红笔预演") + " · ${(scale * 100).toInt()}%（双指缩放/双击复原）",
-                        color = Color.White.copy(alpha = 0.72f),
-                        style = MaterialTheme.typography.bodySmall
+                        text = (if (showRaw) "原始照片" else "红笔预演") + " · ${(scale * 100).toInt()}%（双指缩放 / 双击复原）",
+                        color = InkOnDark.copy(alpha = 0.72f),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (page.rawUrl.isNotBlank()) {
                         TextButton(onClick = { showRaw = !showRaw }) {
-                            Text(if (showRaw) "看预演" else "看原图", color = Color.White)
+                            Text(if (showRaw) "看预演" else "看原图", color = InkOnDark)
                         }
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "关闭预览", tint = Color.White)
+                        Icon(Icons.Default.Close, contentDescription = "关闭预览", tint = InkOnDark)
                     }
                 }
             }
@@ -745,8 +755,8 @@ internal fun GraderImageLightbox(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = Spacing.Xxl)
-                        .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = Spacing.Md, vertical = 4.dp),
+                        .background(InkPrimary.copy(alpha = 0.72f), RoundedCornerShape(Radii.Card))
+                        .padding(horizontal = Spacing.Md, vertical = Spacing.Xs),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Spacing.Md)
                 ) {
@@ -754,15 +764,19 @@ internal fun GraderImageLightbox(
                         Icon(
                             Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = "上一页",
-                            tint = if (idx > 0) Color.White else Color.Gray
+                            tint = if (idx > 0) InkOnDark else InkTertiary
                         )
                     }
-                    Text("${idx + 1} / ${pages.size}", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        "${idx + 1} / ${pages.size}",
+                        color = InkOnDark,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+                    )
                     IconButton(onClick = { if (idx < pages.lastIndex) idx += 1 }, enabled = idx < pages.lastIndex) {
                         Icon(
                             Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = "下一页",
-                            tint = if (idx < pages.lastIndex) Color.White else Color.Gray
+                            tint = if (idx < pages.lastIndex) InkOnDark else InkTertiary
                         )
                     }
                 }

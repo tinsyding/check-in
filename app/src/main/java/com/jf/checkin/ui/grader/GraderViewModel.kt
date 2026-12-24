@@ -875,12 +875,35 @@ class GraderViewModel(
         viewModelScope.launch {
             try {
                 val st = api.loginAiwenOnServer(username.trim(), password)
-                _state.update { it.copy(isSyncingAiwenAuth = false, auth = st) }
+                _state.update { it.copy(isSyncingAiwenAuth = false, auth = st, selectedHomework = null, review = null) }
                 toast(if (st.loggedIn) "服务器爱问云登录成功" else st.message.ifBlank { "登录未成功" })
                 if (st.loggedIn) refreshHomeworks(forceRefresh = true)
             } catch (e: Exception) {
                 _state.update { it.copy(isSyncingAiwenAuth = false) }
                 toast("爱问云登录失败：${e.message}")
+            }
+        }
+    }
+
+    fun logoutAiwenOnServer() {
+        _state.update { it.copy(isSyncingAiwenAuth = true) }
+        viewModelScope.launch {
+            try {
+                val st = api.logoutAiwenOnServer()
+                _state.update {
+                    it.copy(
+                        isSyncingAiwenAuth = false,
+                        auth = st,
+                        homeworks = emptyList(),
+                        selectedHomework = null,
+                        review = null,
+                        dirtyEdits = emptyMap()
+                    )
+                }
+                toast("已退出服务器当前爱问云账号")
+            } catch (e: Exception) {
+                _state.update { it.copy(isSyncingAiwenAuth = false) }
+                toast("退出爱问云失败：${e.message}")
             }
         }
     }
