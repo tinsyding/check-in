@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.InvertColors
@@ -149,7 +150,8 @@ fun RollCallScreen(
     onNavigateToBrowser: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToHistory: () -> Unit,
-    onNavigateToAiwen: () -> Unit
+    onNavigateToAiwen: () -> Unit,
+    onNavigateToGrader: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val classList by viewModel.classList.collectAsState()
@@ -335,6 +337,20 @@ fun RollCallScreen(
                         onDismissRequest = { showToolboxMenu = false },
                         containerColor = PaperSurface
                     ) {
+                        DropdownMenuItem(
+                            text = { Text("AI 作业批改", color = InkPrimary) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.EditNote,
+                                    contentDescription = null,
+                                    tint = RedPen
+                                )
+                            },
+                            onClick = {
+                                showToolboxMenu = false
+                                onNavigateToGrader()
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text("爱问云课堂", color = InkPrimary) },
                             leadingIcon = {

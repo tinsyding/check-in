@@ -22,6 +22,8 @@ import androidx.navigation.compose.rememberNavController
 import com.jf.checkin.CheckInApplication
 import com.jf.checkin.ui.aiwen.AiwenScreen
 import com.jf.checkin.ui.aiwen.AiwenViewModel
+import com.jf.checkin.ui.grader.GraderScreen
+import com.jf.checkin.ui.grader.GraderViewModel
 import com.jf.checkin.ui.history.HistoryScreen
 import com.jf.checkin.ui.rollcall.RollCallScreen
 import com.jf.checkin.ui.rollcall.RollCallViewModel
@@ -53,6 +55,8 @@ class MainActivity : ComponentActivity() {
         val historyRepo = app.historyRepository
         val aiwenVault = app.aiwenCredentialVault
         val aiwenClient = app.aiwenClassroomClient
+        val graderVault = app.graderCredentialVault
+        val graderClient = app.graderApiClient
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             prefRepo.tmsDailyReminderEnabled &&
@@ -76,12 +80,15 @@ class MainActivity : ComponentActivity() {
                         RollCallViewModel(studentRepo, prefRepo, historyRepo) as T
                     modelClass.isAssignableFrom(AiwenViewModel::class.java) ->
                         AiwenViewModel(app, aiwenVault, aiwenClient) as T
+                    modelClass.isAssignableFrom(GraderViewModel::class.java) ->
+                        GraderViewModel(app, graderVault, graderClient, aiwenVault) as T
                     else -> throw IllegalArgumentException("Unknown ViewModel: ${modelClass.name}")
                 }
             }
         }
         val rollCallViewModel = ViewModelProvider(this, viewModelFactory)[RollCallViewModel::class.java]
         val aiwenViewModel = ViewModelProvider(this, viewModelFactory)[AiwenViewModel::class.java]
+        val graderViewModel = ViewModelProvider(this, viewModelFactory)[GraderViewModel::class.java]
 
         setContent {
             JFCheckInTheme {
@@ -98,7 +105,14 @@ class MainActivity : ComponentActivity() {
                                 onNavigateToBrowser = { navController.navigate("browser") },
                                 onNavigateToSettings = { navController.navigate("settings") },
                                 onNavigateToHistory = { navController.navigate("history") },
-                                onNavigateToAiwen = { navController.navigate("aiwen") }
+                                onNavigateToAiwen = { navController.navigate("aiwen") },
+                                onNavigateToGrader = { navController.navigate("grader") }
+                            )
+                        }
+                        composable("grader") {
+                            GraderScreen(
+                                viewModel = graderViewModel,
+                                onNavigateBack = { navController.popBackStack() }
                             )
                         }
                         composable("aiwen") {
