@@ -218,16 +218,11 @@ internal fun GraderAiwenAuthDialog(
                                 fontWeight = FontWeight.Medium,
                                 color = InkPrimary
                             )
-                            Text(
-                                text = "切换账号或模拟设备会更新服务器当前工作台账号绑定的爱问云登录态。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = InkSecondary
-                            )
                         }
                     }
                 }
 
-                // 模拟登录设备选择（避免与日常使用的手机/平板/电脑互踢）
+                // 模拟登录设备选择
                 Surface(
                     color = PaperSunken,
                     shape = RoundedCornerShape(Radii.Control),
@@ -257,11 +252,6 @@ internal fun GraderAiwenAuthDialog(
                                 )
                             }
                         }
-                        Text(
-                            text = "${selectedProfile.fullLabel} · 平时用安卓手机可选模拟 iPhone 或 iPad 避免互踢。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = InkSecondary
-                        )
                         if (canSwitchDeviceOnly) {
                             OutlinedButton(
                                 onClick = {
@@ -380,8 +370,6 @@ internal fun GraderWatcherDialog(
 ) {
     var enabled by remember(snapshot.config) { mutableStateOf(snapshot.config.enabled) }
     var intervalText by remember(snapshot.config) { mutableStateOf(snapshot.config.intervalMinutes.toString()) }
-    var lookbackText by remember(snapshot.config) { mutableStateOf(snapshot.config.lookbackDays.toString()) }
-    var dryRun by remember(snapshot.config) { mutableStateOf(snapshot.config.dryRun) }
     var lights by remember(snapshot.config) { mutableStateOf(snapshot.config.autoSubmitLights) }
     var webhookUrl by remember(snapshot.config) { mutableStateOf(snapshot.config.webhookUrl) }
     val tg = snapshot.tgBinding
@@ -409,32 +397,6 @@ internal fun GraderWatcherDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Spacing.Sm)
             ) {
-                Surface(
-                    color = PaperSunken,
-                    shape = RoundedCornerShape(Radii.Control),
-                    border = BorderStroke(1.dp, Hairline)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(Spacing.Sm),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.Xs)
-                    ) {
-                        Text(
-                            text = if (snapshot.running) "状态：正在巡检中…" else "上次结果：${snapshot.lastStatus.ifBlank { "未运行" }}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = InkPrimary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (snapshot.lastSummary.isNotBlank()) {
-                            Text(snapshot.lastSummary, style = MaterialTheme.typography.bodySmall, color = InkSecondary)
-                        }
-                        if (snapshot.nextRunText.isNotBlank()) {
-                            Text("下次计划：${snapshot.nextRunText}", style = MaterialTheme.typography.bodySmall, color = InkSecondary)
-                        }
-                    }
-                }
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -444,35 +406,16 @@ internal fun GraderWatcherDialog(
                     Switch(checked = enabled, onCheckedChange = { enabled = it })
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("仅预演（不正式提交）", color = InkPrimary, style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = dryRun, onCheckedChange = { dryRun = it })
-                }
+                OutlinedTextField(
+                    value = intervalText,
+                    onValueChange = { intervalText = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("巡检间隔（分钟）") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
-                    OutlinedTextField(
-                        value = intervalText,
-                        onValueChange = { intervalText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("间隔(分钟)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = lookbackText,
-                        onValueChange = { lookbackText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("回溯(天)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Text("自动提交灯色", style = MaterialTheme.typography.labelMedium, color = InkSecondary)
+                Text("自动提交范围", style = MaterialTheme.typography.labelMedium, color = InkSecondary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
                     listOf("green" to "绿灯", "yellow" to "黄灯", "red" to "红灯").forEach { (k, label) ->
                         val selected = k in lights
@@ -489,22 +432,13 @@ internal fun GraderWatcherDialog(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.Sm), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = { onRunNow(true) },
-                        enabled = !isUpdating && !snapshot.running,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("立即预演")
-                    }
-                    Button(
-                        onClick = { onRunNow(false) },
-                        enabled = !isUpdating && !snapshot.running,
-                        colors = ButtonDefaults.buttonColors(containerColor = InkPrimary, contentColor = InkOnDark),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("立即巡检")
-                    }
+                Button(
+                    onClick = { onRunNow(false) },
+                    enabled = !isUpdating && !snapshot.running,
+                    colors = ButtonDefaults.buttonColors(containerColor = InkPrimary, contentColor = InkOnDark),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("立即巡检一次")
                 }
 
                 // 共享 Telegram Bot 快捷通知绑定区
@@ -520,21 +454,21 @@ internal fun GraderWatcherDialog(
                         verticalArrangement = Arrangement.spacedBy(Spacing.Xs)
                     ) {
                         Text(
-                            text = "Telegram 快捷通知（每份作业实时推明细）",
+                            text = "Telegram 快捷通知",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = InkPrimary
                         )
                         val tgDesc = when {
-                            !tg.botConfigured -> "管理员尚未配置共享 Telegram Bot，可在下方自定义 Webhook 中填写个人 Bot。"
+                            !tg.botConfigured -> "管理员尚未配置共享 Telegram Bot。"
                             tg.bound -> {
                                 val who = listOf(tg.tgDisplayName, tg.tgUsername.takeIf { it.isNotBlank() }?.let { "@$it" })
                                     .filterNotNull()
                                     .filter { it.isNotBlank() }
                                     .joinToString(" ")
-                                "已绑定：${who.ifBlank { tg.chatId }}（${tg.boundAtText.ifBlank { "已生效" }}）"
+                                "已绑定：${who.ifBlank { tg.chatId }}"
                             }
-                            else -> "未绑定。点击下方一键跳转 @${tg.botUsername.ifBlank { "Bot" }} 发送 Start 完成绑定。"
+                            else -> "未绑定，点击下方一键跳转 @${tg.botUsername.ifBlank { "Bot" }} 发送 Start 完成绑定。"
                         }
                         Text(
                             text = tgDesc,
@@ -574,8 +508,7 @@ internal fun GraderWatcherDialog(
                 OutlinedTextField(
                     value = webhookUrl,
                     onValueChange = { webhookUrl = it },
-                    label = { Text("自定义 Webhook（选填，多行支持多渠道）") },
-                    placeholder = { Text("Server酱 / PushPlus / Telegram Bot / 飞书 / 钉钉") },
+                    label = { Text("自定义 Webhook 通知地址（可选，支持多行）") },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -587,7 +520,7 @@ internal fun GraderWatcherDialog(
                         onClick = { onTestWebhook(webhookUrl) },
                         enabled = !isTestingWebhook && webhookUrl.isNotBlank()
                     ) {
-                        Text(if (isTestingWebhook) "测试中…" else "测试 Webhook 推送", style = MaterialTheme.typography.labelMedium, color = InkPrimary)
+                        Text(if (isTestingWebhook) "测试中…" else "测试推送", style = MaterialTheme.typography.labelMedium, color = InkPrimary)
                     }
                 }
 
@@ -610,9 +543,7 @@ internal fun GraderWatcherDialog(
                 onClick = {
                     val cfg = snapshot.config.copy(
                         enabled = enabled,
-                        dryRun = dryRun,
                         intervalMinutes = (intervalText.toIntOrNull() ?: 60).coerceIn(5, 1440),
-                        lookbackDays = (lookbackText.toIntOrNull() ?: 14).coerceIn(1, 365),
                         autoSubmitLights = lights,
                         webhookUrl = webhookUrl.trim()
                     )

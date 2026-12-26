@@ -1096,7 +1096,7 @@ private fun GraderDetailView(
         verticalArrangement = Arrangement.spacedBy(Spacing.Md),
         modifier = Modifier.fillMaxSize()
     ) {
-        // 1. 作业指标与主操作卡片
+        // 1. 作业主操作卡片
         item(key = "hw-summary") {
             Surface(
                 shape = RoundedCornerShape(Radii.Card),
@@ -1108,16 +1108,6 @@ private fun GraderDetailView(
                     modifier = Modifier.padding(Spacing.Md),
                     verticalArrangement = Arrangement.spacedBy(Spacing.Sm)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        MetricMini("待批人数", "${hw.ungraded}", if (hw.ungraded > 0) RedPen else StatusLeaveReplayInk)
-                        MetricMini("提交率", "${hw.submitted}/${hw.total}", InkPrimary)
-                        MetricMini("标准答案", if (selectedKey != null) "${selectedKey.questionCount}题" else "自动", if (selectedKey != null) StatusLeaveReplayInk else InkSecondary)
-                        MetricMini("已落库", if (effCards.isNotEmpty()) "$auditedCnt/${effCards.size}" else "0", InkPrimary)
-                    }
-
                     if (hw.assignmentPrompt.isNotBlank() && hw.assignmentPrompt.trim() != hw.title.trim()) {
                         Surface(
                             shape = RoundedCornerShape(Radii.Control),
@@ -1232,7 +1222,7 @@ private fun GraderDetailView(
                                 shape = RoundedCornerShape(Radii.Control)
                             ) {
                                 Text(
-                                    text = selectedKey?.let { "答案：${it.title}（${it.questionCount} 题）" } ?: "答案：自动匹配或 AI 自行解题",
+                                    text = selectedKey?.let { "已选《${it.title}》" } ?: "答案：自动匹配或 AI 自行解题",
                                     color = InkPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -1516,23 +1506,7 @@ private fun GraderDetailView(
                     CircularProgressIndicator(color = InkPrimary, strokeWidth = 2.dp)
                 }
             }
-        } else if (effCards.isEmpty()) {
-            item(key = "no-drafts") {
-                Surface(
-                    shape = RoundedCornerShape(Radii.Card),
-                    color = PaperSurface,
-                    border = BorderStroke(1.dp, Hairline),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "当前作业尚无本地草稿。点击上方「开始批改」生成红笔预演，即可在此逐份核对并提交。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = InkSecondary,
-                        modifier = Modifier.padding(Spacing.Xl)
-                    )
-                }
-            }
-        } else if (!archiveCollapsed) {
+        } else if (effCards.isNotEmpty() && !archiveCollapsed) {
             items(filteredCards, key = { it.studentId }) { card ->
                 val isDirty = card.studentId in state.dirtyEdits
                 val isCollapsed = card.studentId in state.collapsedCardSids ||
@@ -1567,18 +1541,6 @@ private fun GraderDetailView(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun MetricMini(label: String, value: String, color: Color) {
-    Column(horizontalAlignment = Alignment.Start) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = InkTertiary)
-        Text(
-            text = value,
-            style = NumericStyle.copy(fontWeight = FontWeight.SemiBold),
-            color = color
-        )
     }
 }
 
