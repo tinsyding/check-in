@@ -191,6 +191,9 @@ class AiwenClassroomClient {
     private var token: String? = null
 
     @Volatile
+    private var activeDeviceType: String = "android"
+
+    @Volatile
     var sessionInfo: SessionInfo? = null
         private set
 
@@ -218,6 +221,60 @@ class AiwenClassroomClient {
         private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
         private const val MAX_DOWNLOAD_BYTES = 32 * 1024 * 1024
         private val SAFE_MSG_REGEX = Regex("[\\u4e00-\\u9fff，。！、：\\s0-9（）]{1,64}")
+
+        data class DeviceProfile(
+            val id: String,
+            val shortLabel: String,
+            val fullLabel: String,
+            val headerDevice: String,
+            val deviceName: String,
+            val osInfo: String,
+            val userAgent: String
+        )
+
+        val DEVICE_PROFILES: List<DeviceProfile> = listOf(
+            DeviceProfile(
+                id = "android",
+                shortLabel = "模拟安卓",
+                fullLabel = "模拟安卓手机（Android 14 · 默认）",
+                headerDevice = "android",
+                deviceName = "23116PN5BC",
+                osInfo = "Android 14",
+                userAgent = "Aiwenyun/$VERSION (Linux; Android 14)"
+            ),
+            DeviceProfile(
+                id = "ios",
+                shortLabel = "模拟 iPhone",
+                fullLabel = "模拟 iPhone（iOS 17.5）",
+                headerDevice = "ios",
+                deviceName = "iPhone 15 Pro",
+                osInfo = "iOS 17.5",
+                userAgent = "Aiwenyun/$VERSION (iPhone; iOS 17.5; Scale/3.00)"
+            ),
+            DeviceProfile(
+                id = "ipad",
+                shortLabel = "模拟 iPad",
+                fullLabel = "模拟 iPad 平板（iPadOS 17.5）",
+                headerDevice = "ipad",
+                deviceName = "iPad Pro",
+                osInfo = "iPadOS 17.5",
+                userAgent = "Aiwenyun/$VERSION (iPad; iOS 17.5; Scale/2.00)"
+            ),
+            DeviceProfile(
+                id = "pc",
+                shortLabel = "模拟 PC",
+                fullLabel = "模拟 Windows 桌面端（PC）",
+                headerDevice = "pc",
+                deviceName = "DESKTOP-AWY",
+                osInfo = "Windows 11",
+                userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+            )
+        )
+
+        fun profileFor(deviceType: String?): DeviceProfile {
+            val norm = deviceType?.trim()?.lowercase().orEmpty()
+            return DEVICE_PROFILES.find { it.id == norm } ?: DEVICE_PROFILES.first()
+        }
 
         fun passwordDigest(password: String): String {
             val digest = MessageDigest.getInstance("MD5")
@@ -384,14 +441,16 @@ class AiwenClassroomClient {
         if (!isLogin && currentToken == null) throw Expired()
 
         val conn = connect(HOST + path)
+        val prof = profileFor(activeDeviceType)
         try {
             conn.requestMethod = "POST"
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("Accept", "application/json")
+            conn.setRequestProperty("User-Agent", prof.userAgent)
             conn.setRequestProperty("access-token", if (isLogin) "previewToken" else currentToken)
             conn.setRequestProperty("platform", "ai")
-            conn.setRequestProperty("device", "android")
+            conn.setRequestProperty("device", prof.headerDevice)
             conn.setRequestProperty("version", VERSION)
             conn.setRequestProperty("plaso-requestid", UUID.randomUUID().toString().replace("-", ""))
 
@@ -448,9 +507,21 @@ class AiwenClassroomClient {
         username: String,
         password: String,
         deviceId: String,
-        credentialsVersion: Long
+        credentialsVersion: Long,
+        deviceType: String = "android"
     ): SessionInfo {
-        val os = "Android ${Build.VERSION.RELEASE ?: ""}".trim()
+        val prof = profileFor(deviceType)
+        activeDeviceType = prof.id
+        val os = if (prof.id == "android") {
+            "Android ${Build.VERSION.RELEASE ?: "14"}".trim()
+        } else {
+            prof.osInfo
+        }
+        val devName = if (prof.id == "android") {
+            (Build.MODEL ?: "").ifBlank { prof.deviceName }
+        } else {
+            prof.deviceName
+        }
         val digest = passwordDigest(password)
         val user = post(
             "custom/usr/doLogin",
@@ -460,7 +531,7 @@ class AiwenClassroomClient {
                 .put("loginName", username)
                 .put("role", 0)
                 .put("passwd", digest)
-                .put("deviceName", Build.MODEL ?: "Android")
+                .put("deviceName", devName)
                 .put("deviceId", deviceId)
                 .put("osInfo", os)
                 .put("systemInfo", os)
@@ -858,12 +929,14 @@ class AiwenClassroomClient {
             append("&fileId=").append(enc(item.id))
         }
         val conn = connect("${HOST}sc/newShare?$query")
+        val prof = profileFor(activeDeviceType)
         try {
             conn.requestMethod = "GET"
             conn.setRequestProperty("Accept", "application/json")
+            conn.setRequestProperty("User-Agent", prof.userAgent)
             conn.setRequestProperty("access-token", currentToken)
             conn.setRequestProperty("platform", "ai")
-            conn.setRequestProperty("device", "android")
+            conn.setRequestProperty("device", prof.headerDevice)
             conn.setRequestProperty("version", VERSION)
             val status = conn.responseCode
             if (status == 401) {

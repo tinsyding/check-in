@@ -5,11 +5,16 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.jf.checkin.data.model.GraderAnalyticsClass
+import com.jf.checkin.data.model.GraderAnalyticsHomework
+import com.jf.checkin.data.model.GraderAnalyticsOverview
+import com.jf.checkin.data.model.GraderAnalyticsStudent
 import com.jf.checkin.data.model.GraderAnswerFile
 import com.jf.checkin.data.model.GraderAnswerKey
 import com.jf.checkin.data.model.GraderAuthStatus
 import com.jf.checkin.data.model.GraderCardEdit
 import com.jf.checkin.data.model.GraderHomework
+import com.jf.checkin.data.model.GraderIgnoredHomework
 import com.jf.checkin.data.model.GraderJobStatus
 import com.jf.checkin.data.model.GraderModelOption
 import com.jf.checkin.data.model.GraderQuestionItem
@@ -31,6 +36,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.max
 
 enum class GraderLightFilter(val key: String, val label: String) {
@@ -38,6 +44,12 @@ enum class GraderLightFilter(val key: String, val label: String) {
     RED("red", "红灯"),
     YELLOW("yellow", "黄灯"),
     GREEN("green", "绿灯")
+}
+
+enum class GraderAnalyticsTab(val key: String, val label: String) {
+    HOMEWORK("homework", "单份作业"),
+    CLASS("class", "班级汇总"),
+    STUDENT("student", "学生档案")
 }
 
 data class GraderUiState(
@@ -68,6 +80,29 @@ data class GraderUiState(
     val courseFilter: String = "",
     val multiSelectMode: Boolean = false,
     val multiSelectedIds: Set<String> = emptySet(),
+    val ignoredCount: Int = 0,
+    val ignoredHomeworks: List<GraderIgnoredHomework> = emptyList(),
+    val isLoadingIgnored: Boolean = false,
+
+    // 学情与班级错题分析
+    val showAnalytics: Boolean = false,
+    val analyticsTab: GraderAnalyticsTab = GraderAnalyticsTab.HOMEWORK,
+    val analyticsOverview: GraderAnalyticsOverview = GraderAnalyticsOverview(),
+    val selectedAnalyticsZid: String = "",
+    val selectedAnalyticsClass: String = "",
+    val selectedAnalyticsStudentId: String = "",
+    val analyticsGroupMode: String = "sub",
+    val analyticsClassDays: Int = 30,
+    val analyticsExportAnonymous: Boolean = true,
+    val analyticsHomework: GraderAnalyticsHomework? = null,
+    val analyticsClass: GraderAnalyticsClass? = null,
+    val analyticsStudent: GraderAnalyticsStudent? = null,
+    val expandedAnalyticsQids: Set<String> = emptySet(),
+    val isLoadingAnalytics: Boolean = false,
+    val analyticsError: String? = null,
+    val isRunningAnalyticsAi: Boolean = false,
+    val isPushingAnalyticsTg: Boolean = false,
+    val isExportingAnalytics: Boolean = false,
 
     // 选中的作业 & 批改配置
     val selectedHomework: GraderHomework? = null,
@@ -97,6 +132,9 @@ data class GraderUiState(
     val isUploadingAnswer: Boolean = false,
     val isSyncingAiwenAuth: Boolean = false,
     val isUpdatingWatcher: Boolean = false,
+    val isTestingWebhook: Boolean = false,
+    val isBindingTg: Boolean = false,
+    val isTestingTg: Boolean = false,
     val toastMessage: String? = null
 ) {
     val isJobRunning: Boolean
@@ -131,6 +169,7 @@ class GraderViewModel(
     val state: StateFlow<GraderUiState> = _state.asStateFlow()
 
     private var pollJob: Job? = null
+    private var tgBindPollJob: Job? = null
     private var lastLogSeq: Int = 0
     private var lastCompletedStudents: Int = 0
     private var lastAutoCommitted: Int = 0
@@ -192,6 +231,8 @@ class GraderViewModel(
 
     fun logoutFromServer() {
         stopPolling()
+        tgBindPollJob?.cancel()
+        tgBindPollJob = null
         didBootstrap = false
         viewModelScope.launch {
             api.logout()
@@ -201,7 +242,13 @@ class GraderViewModel(
                     needsLogin = true,
                     user = null,
                     homeworks = emptyList(),
+                    ignoredCount = 0,
+                    ignoredHomeworks = emptyList(),
                     selectedHomework = null,
+                    showAnalytics = false,
+                    analyticsHomework = null,
+                    analyticsClass = null,
+                    analyticsStudent = null,
                     review = null,
                     dirtyEdits = emptyMap(),
                     activeJob = null,
@@ -267,11 +314,12 @@ class GraderViewModel(
         }
         viewModelScope.launch {
             try {
-                val items = api.fetchHomeworks(
+                val res = api.fetchHomeworksWithMeta(
                     days = _state.value.lookbackDays,
                     includeAll = _state.value.includeAllHomeworks,
                     forceRefresh = forceRefresh
                 )
+                val items = res.items
                 _state.update { st ->
                     val validIds = items.map { it.zuoyeId }.toSet()
                     val keptMulti = st.multiSelectedIds.filter { it in validIds }.toSet()
@@ -281,6 +329,7 @@ class GraderViewModel(
                     }
                     st.copy(
                         homeworks = items,
+                        ignoredCount = res.ignoredCount,
                         isLoadingHomeworks = false,
                         homeworksError = null,
                         multiSelectedIds = keptMulti,
@@ -857,30 +906,50 @@ class GraderViewModel(
 
     // ---------------------------------------------------------------- 爱问云登录联动 / 上传答案 / 巡检
 
-    fun syncLocalAiwenAccountToServer() {
+    fun syncLocalAiwenAccountToServer(deviceType: String = "") {
         val creds = aiwenVault.load()
         if (creds == null || !creds.isComplete) {
             toast("本机尚未保存爱问云账号，请先在「设置」中填写或手动输入")
             return
         }
-        loginAiwenOnServer(creds.username, creds.password)
+        val effDevice = deviceType.ifBlank { aiwenVault.deviceType }
+        loginAiwenOnServer(creds.username, creds.password, effDevice)
     }
 
-    fun loginAiwenOnServer(username: String, password: String) {
+    fun loginAiwenOnServer(username: String, password: String, deviceType: String = "android") {
         if (username.isBlank() || password.isBlank()) {
             toast("请输入爱问云账号和密码")
             return
         }
+        val normDevice = AiwenCredentialVault.normalizeDeviceType(deviceType)
         _state.update { it.copy(isSyncingAiwenAuth = true) }
         viewModelScope.launch {
             try {
-                val st = api.loginAiwenOnServer(username.trim(), password)
+                val st = api.loginAiwenOnServer(username.trim(), password, normDevice)
                 _state.update { it.copy(isSyncingAiwenAuth = false, auth = st, selectedHomework = null, review = null) }
-                toast(if (st.loggedIn) "服务器爱问云登录成功" else st.message.ifBlank { "登录未成功" })
+                val devLabel = st.deviceShortLabel.ifBlank { normDevice }
+                toast(if (st.loggedIn) "服务器爱问云登录成功（$devLabel）" else st.message.ifBlank { "登录未成功" })
                 if (st.loggedIn) refreshHomeworks(forceRefresh = true)
             } catch (e: Exception) {
                 _state.update { it.copy(isSyncingAiwenAuth = false) }
                 toast("爱问云登录失败：${e.message}")
+            }
+        }
+    }
+
+    fun switchAiwenDeviceOnServer(deviceType: String) {
+        val normDevice = AiwenCredentialVault.normalizeDeviceType(deviceType)
+        _state.update { it.copy(isSyncingAiwenAuth = true) }
+        viewModelScope.launch {
+            try {
+                val st = api.updateAiwenDeviceOnServer(normDevice)
+                _state.update { it.copy(isSyncingAiwenAuth = false, auth = st) }
+                val devLabel = st.deviceShortLabel.ifBlank { normDevice }
+                toast(if (st.loggedIn) "已切换为「$devLabel」并重新验证登录" else "模拟设备已切换为「$devLabel」")
+                if (st.loggedIn) refreshHomeworks(forceRefresh = true)
+            } catch (e: Exception) {
+                _state.update { it.copy(isSyncingAiwenAuth = false) }
+                toast("切换模拟设备失败：${e.message}")
             }
         }
     }
@@ -976,6 +1045,376 @@ class GraderViewModel(
         }
     }
 
+    fun testWatcherWebhook(webhookUrl: String) {
+        if (_state.value.isTestingWebhook) return
+        _state.update { it.copy(isTestingWebhook = true) }
+        viewModelScope.launch {
+            try {
+                val msg = api.testWatcherWebhook(webhookUrl)
+                _state.update { it.copy(isTestingWebhook = false) }
+                toast(msg)
+            } catch (e: Exception) {
+                _state.update { it.copy(isTestingWebhook = false) }
+                toast("测试推送失败：${e.message}")
+            }
+        }
+    }
+
+    fun startTgDeepLinkBind(onOpenUrl: (String) -> Unit) {
+        if (_state.value.isBindingTg) return
+        _state.update { it.copy(isBindingTg = true) }
+        viewModelScope.launch {
+            try {
+                val link = api.createTgBindLink()
+                _state.update { it.copy(isBindingTg = false) }
+                if (link.url.isBlank()) {
+                    toast("未获取到 Telegram 绑定链接")
+                    return@launch
+                }
+                onOpenUrl(link.url)
+                toast("已打开 Telegram，请在对话中点击 Start 完成绑定")
+                tgBindPollJob?.cancel()
+                tgBindPollJob = viewModelScope.launch {
+                    repeat(45) {
+                        delay(2500L)
+                        try {
+                            val snap = api.fetchWatcherStatus()
+                            _state.update { it.copy(watcher = snap) }
+                            if (snap.tgBinding.bound) {
+                                toast("Telegram 账号绑定成功")
+                                return@launch
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(isBindingTg = false) }
+                toast("生成绑定链接失败：${e.message}")
+            }
+        }
+    }
+
+    fun unbindTg() {
+        if (_state.value.isBindingTg) return
+        _state.update { it.copy(isBindingTg = true) }
+        viewModelScope.launch {
+            try {
+                val snap = api.unbindTg()
+                _state.update { it.copy(isBindingTg = false, watcher = snap) }
+                toast("已解除 Telegram 绑定")
+            } catch (e: Exception) {
+                _state.update { it.copy(isBindingTg = false) }
+                toast("解绑失败：${e.message}")
+            }
+        }
+    }
+
+    fun testTgBinding() {
+        if (_state.value.isTestingTg) return
+        _state.update { it.copy(isTestingTg = true) }
+        viewModelScope.launch {
+            try {
+                val msg = api.testTgBinding()
+                _state.update { it.copy(isTestingTg = false) }
+                toast(msg)
+            } catch (e: Exception) {
+                _state.update { it.copy(isTestingTg = false) }
+                toast("TG 推送测试失败：${e.message}")
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 永久忽略作业管理
+
+    fun loadIgnoredHomeworks() {
+        _state.update { it.copy(isLoadingIgnored = true) }
+        viewModelScope.launch {
+            try {
+                val items = api.fetchIgnoredHomeworks()
+                _state.update { it.copy(isLoadingIgnored = false, ignoredHomeworks = items, ignoredCount = items.size) }
+            } catch (e: Exception) {
+                _state.update { it.copy(isLoadingIgnored = false) }
+                toast("读取已忽略列表失败：${e.message}")
+            }
+        }
+    }
+
+    fun ignoreHomeworks(targets: List<GraderHomework>) {
+        if (targets.isEmpty()) return
+        val ids = targets.map { it.zuoyeId }.toSet()
+        viewModelScope.launch {
+            try {
+                val ignored = api.ignoreHomeworks(targets)
+                _state.update { st ->
+                    st.copy(
+                        homeworks = st.homeworks.filter { it.zuoyeId !in ids },
+                        ignoredHomeworks = ignored,
+                        ignoredCount = ignored.size,
+                        multiSelectedIds = st.multiSelectedIds - ids,
+                        multiSelectMode = false,
+                        selectedHomework = if (st.selectedHomework?.zuoyeId in ids) null else st.selectedHomework
+                    )
+                }
+                toast("已永久忽略 ${targets.size} 份作业")
+            } catch (e: Exception) {
+                toast("忽略作业失败：${e.message}")
+            }
+        }
+    }
+
+    fun restoreIgnoredHomeworks(zuoyeIds: List<String> = emptyList(), clearAll: Boolean = false) {
+        viewModelScope.launch {
+            try {
+                val remaining = api.unignoreHomeworks(zuoyeIds = zuoyeIds, clearAll = clearAll)
+                _state.update { it.copy(ignoredHomeworks = remaining, ignoredCount = remaining.size) }
+                toast(if (clearAll) "已恢复全部被忽略的作业" else "已恢复所选作业")
+                refreshHomeworks(forceRefresh = true, silent = true)
+            } catch (e: Exception) {
+                toast("恢复失败：${e.message}")
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 学情与班级错题分析
+
+    fun openAnalytics(initialZuoyeId: String? = null) {
+        _state.update { st ->
+            st.copy(
+                showAnalytics = true,
+                analyticsTab = GraderAnalyticsTab.HOMEWORK,
+                selectedAnalyticsZid = initialZuoyeId?.takeIf { it.isNotBlank() } ?: st.selectedAnalyticsZid,
+                expandedAnalyticsQids = emptySet(),
+                analyticsError = null
+            )
+        }
+        refreshAnalyticsOverview(forceRefresh = false)
+    }
+
+    fun closeAnalytics() {
+        _state.update { it.copy(showAnalytics = false) }
+    }
+
+    fun refreshAnalyticsOverview(forceRefresh: Boolean = false) {
+        _state.update { it.copy(isLoadingAnalytics = true, analyticsError = null) }
+        viewModelScope.launch {
+            try {
+                val ov = api.fetchAnalyticsOverview(forceRefresh = forceRefresh)
+                val cur = _state.value
+                val nextZid = cur.selectedAnalyticsZid.ifBlank { ov.homeworks.firstOrNull()?.zuoyeId.orEmpty() }
+                val nextSid = cur.selectedAnalyticsStudentId.ifBlank { ov.students.firstOrNull()?.studentId.orEmpty() }
+                _state.update {
+                    it.copy(
+                        analyticsOverview = ov,
+                        selectedAnalyticsZid = nextZid,
+                        selectedAnalyticsStudentId = nextSid,
+                        isLoadingAnalytics = false
+                    )
+                }
+                if (forceRefresh) toast("已重新扫描并同步本地历史批改记录")
+                loadCurrentAnalyticsTab()
+            } catch (e: Exception) {
+                _state.update { it.copy(isLoadingAnalytics = false, analyticsError = e.message ?: "加载学情目录失败") }
+                toast("加载学情目录失败：${e.message}")
+            }
+        }
+    }
+
+    fun switchAnalyticsTab(tab: GraderAnalyticsTab) {
+        _state.update { it.copy(analyticsTab = tab, analyticsError = null) }
+        loadCurrentAnalyticsTab()
+    }
+
+    private fun loadCurrentAnalyticsTab() {
+        val st = _state.value
+        when (st.analyticsTab) {
+            GraderAnalyticsTab.HOMEWORK -> {
+                val zid = st.selectedAnalyticsZid.ifBlank { st.analyticsOverview.homeworks.firstOrNull()?.zuoyeId.orEmpty() }
+                if (zid.isNotBlank()) selectAnalyticsHomework(zid, refreshRemote = false)
+                else _state.update { it.copy(analyticsHomework = null, isLoadingAnalytics = false) }
+            }
+            GraderAnalyticsTab.CLASS -> {
+                selectAnalyticsClass(st.selectedAnalyticsClass)
+            }
+            GraderAnalyticsTab.STUDENT -> {
+                val sid = st.selectedAnalyticsStudentId.ifBlank { st.analyticsOverview.students.firstOrNull()?.studentId.orEmpty() }
+                if (sid.isNotBlank()) selectAnalyticsStudent(sid)
+                else _state.update { it.copy(analyticsStudent = null, isLoadingAnalytics = false) }
+            }
+        }
+    }
+
+    fun selectAnalyticsHomework(zuoyeId: String, refreshRemote: Boolean = false) {
+        if (zuoyeId.isBlank()) return
+        _state.update {
+            it.copy(
+                analyticsTab = GraderAnalyticsTab.HOMEWORK,
+                selectedAnalyticsZid = zuoyeId,
+                expandedAnalyticsQids = if (it.selectedAnalyticsZid == zuoyeId) it.expandedAnalyticsQids else emptySet(),
+                isLoadingAnalytics = true,
+                analyticsError = null
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val data = api.fetchHomeworkAnalytics(
+                    zuoyeId = zuoyeId,
+                    groupMode = _state.value.analyticsGroupMode,
+                    refreshRemote = refreshRemote
+                )
+                _state.update { it.copy(analyticsHomework = data, isLoadingAnalytics = false) }
+                if (refreshRemote) toast("已从爱问云同步最新覆盖率与未交名单")
+            } catch (e: Exception) {
+                _state.update { it.copy(isLoadingAnalytics = false, analyticsError = e.message ?: "加载失败") }
+            }
+        }
+    }
+
+    fun selectAnalyticsClass(groupName: String) {
+        _state.update {
+            it.copy(
+                analyticsTab = GraderAnalyticsTab.CLASS,
+                selectedAnalyticsClass = groupName,
+                isLoadingAnalytics = true,
+                analyticsError = null
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val data = api.fetchClassAnalytics(
+                    groupName = groupName,
+                    days = _state.value.analyticsClassDays,
+                    groupMode = _state.value.analyticsGroupMode
+                )
+                _state.update { it.copy(analyticsClass = data, isLoadingAnalytics = false) }
+            } catch (e: Exception) {
+                _state.update { it.copy(isLoadingAnalytics = false, analyticsError = e.message ?: "加载失败") }
+            }
+        }
+    }
+
+    fun selectAnalyticsStudent(studentId: String) {
+        if (studentId.isBlank()) return
+        _state.update {
+            it.copy(
+                analyticsTab = GraderAnalyticsTab.STUDENT,
+                selectedAnalyticsStudentId = studentId,
+                isLoadingAnalytics = true,
+                analyticsError = null
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val data = api.fetchStudentAnalytics(studentId)
+                _state.update { it.copy(analyticsStudent = data, isLoadingAnalytics = false) }
+            } catch (e: Exception) {
+                _state.update { it.copy(isLoadingAnalytics = false, analyticsError = e.message ?: "加载失败") }
+            }
+        }
+    }
+
+    fun setAnalyticsGroupMode(mode: String) {
+        val norm = if (mode == "major") "major" else "sub"
+        if (_state.value.analyticsGroupMode == norm) return
+        _state.update { it.copy(analyticsGroupMode = norm, expandedAnalyticsQids = emptySet()) }
+        loadCurrentAnalyticsTab()
+    }
+
+    fun setAnalyticsClassDays(days: Int) {
+        if (_state.value.analyticsClassDays == days) return
+        _state.update { it.copy(analyticsClassDays = days) }
+        if (_state.value.analyticsTab == GraderAnalyticsTab.CLASS) {
+            selectAnalyticsClass(_state.value.selectedAnalyticsClass)
+        }
+    }
+
+    fun setAnalyticsExportAnonymous(anonymous: Boolean) {
+        _state.update { it.copy(analyticsExportAnonymous = anonymous) }
+    }
+
+    fun toggleAnalyticsQuestionExpanded(qid: String) {
+        _state.update { st ->
+            val next = st.expandedAnalyticsQids.toMutableSet()
+            if (!next.add(qid)) next.remove(qid)
+            st.copy(expandedAnalyticsQids = next)
+        }
+    }
+
+    fun runAnalyticsAiDiagnosis(modelOverride: String = "") {
+        val st = _state.value
+        if (st.isRunningAnalyticsAi) return
+        val scope = if (st.analyticsTab == GraderAnalyticsTab.CLASS) "class" else "homework"
+        if (scope == "homework" && st.selectedAnalyticsZid.isBlank()) return
+        _state.update { it.copy(isRunningAnalyticsAi = true) }
+        viewModelScope.launch {
+            try {
+                api.generateAnalyticsAiDiagnosis(
+                    scopeType = scope,
+                    zuoyeId = if (scope == "homework") st.selectedAnalyticsZid else "",
+                    groupName = if (scope == "class") st.selectedAnalyticsClass else "",
+                    days = st.analyticsClassDays,
+                    groupMode = st.analyticsGroupMode,
+                    model = modelOverride.ifBlank { st.selectedModel },
+                    force = true
+                )
+                _state.update { it.copy(isRunningAnalyticsAi = false) }
+                toast("AI 重难点与讲评建议已生成并缓存")
+                loadCurrentAnalyticsTab()
+            } catch (e: Exception) {
+                _state.update { it.copy(isRunningAnalyticsAi = false) }
+                toast("AI 诊断生成失败：${e.message}")
+            }
+        }
+    }
+
+    fun pushAnalyticsToTg() {
+        val st = _state.value
+        if (st.isPushingAnalyticsTg || st.selectedAnalyticsZid.isBlank()) return
+        _state.update { it.copy(isPushingAnalyticsTg = true) }
+        viewModelScope.launch {
+            try {
+                val msg = api.pushAnalyticsToTg(st.selectedAnalyticsZid, st.analyticsGroupMode)
+                _state.update { it.copy(isPushingAnalyticsTg = false) }
+                toast(msg)
+            } catch (e: Exception) {
+                _state.update { it.copy(isPushingAnalyticsTg = false) }
+                toast("推送失败：${e.message}")
+            }
+        }
+    }
+
+    fun exportAnalyticsFile(format: String, onFileReady: (File, String) -> Unit) {
+        val st = _state.value
+        if (st.isExportingAnalytics || st.selectedAnalyticsZid.isBlank()) return
+        _state.update { it.copy(isExportingAnalytics = true) }
+        viewModelScope.launch {
+            try {
+                val (fileName, bytes) = api.downloadAnalyticsExport(
+                    zuoyeId = st.selectedAnalyticsZid,
+                    format = format,
+                    groupMode = st.analyticsGroupMode,
+                    anonymous = st.analyticsExportAnonymous
+                )
+                val outFile = withContext(Dispatchers.IO) {
+                    val dir = File(getApplication<Application>().cacheDir, "grader_exports")
+                    if (!dir.exists()) dir.mkdirs()
+                    val safeName = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                    File(dir, safeName).apply { writeBytes(bytes) }
+                }
+                val mime = if (format.lowercase() == "docx") {
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                } else {
+                    "text/html"
+                }
+                _state.update { it.copy(isExportingAnalytics = false) }
+                onFileReady(outFile, mime)
+            } catch (e: Exception) {
+                _state.update { it.copy(isExportingAnalytics = false) }
+                toast("导出失败：${e.message}")
+            }
+        }
+    }
+
     fun findMatchedLearnedKey(hw: GraderHomework, keys: List<GraderAnswerKey> = _state.value.learnedKeys): GraderAnswerKey? {
         if (keys.isEmpty()) return null
         if (hw.matchedAnswerKeyId.isNotBlank()) {
@@ -998,6 +1437,7 @@ class GraderViewModel(
 
     override fun onCleared() {
         stopPolling()
+        tgBindPollJob?.cancel()
         super.onCleared()
     }
 }

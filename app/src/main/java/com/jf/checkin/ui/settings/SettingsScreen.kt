@@ -13,6 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,6 +49,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +78,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.jf.checkin.data.parser.StudentCsvParser
+import com.jf.checkin.data.remote.AiwenClassroomClient
 import com.jf.checkin.data.repository.AiwenCredentialVault
 import com.jf.checkin.data.repository.StudentRepository
 import com.jf.checkin.data.repository.UserPrefRepository
@@ -96,7 +100,7 @@ import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     prefRepository: UserPrefRepository,
@@ -123,6 +127,7 @@ fun SettingsScreen(
     var aiwenPassword by remember { mutableStateOf(initialAiwen?.password ?: "") }
     var showAiwenPassword by remember { mutableStateOf(false) }
     var hasAiwenSaved by remember { mutableStateOf(initialAiwen != null) }
+    var aiwenDeviceType by remember { mutableStateOf(aiwenCredentialVault.deviceType) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -484,6 +489,36 @@ fun SettingsScreen(
                         visualTransformation = if (showAiwenPassword) VisualTransformation.None else PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text(
+                        text = "模拟登录设备",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = InkSecondary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.Xs)
+                    ) {
+                        AiwenClassroomClient.DEVICE_PROFILES.forEach { prof ->
+                            FilterChip(
+                                selected = aiwenDeviceType == prof.id,
+                                onClick = {
+                                    if (aiwenDeviceType != prof.id) {
+                                        aiwenDeviceType = prof.id
+                                        aiwenCredentialVault.deviceType = prof.id
+                                        onAiwenCredentialsChanged()
+                                        Toast.makeText(context, "模拟登录设备已切换为「${prof.shortLabel}」", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                label = { Text(prof.shortLabel, style = MaterialTheme.typography.labelMedium) }
+                            )
+                        }
+                    }
+                    Text(
+                        text = "当前：${AiwenClassroomClient.profileFor(aiwenDeviceType).fullLabel}。平时用安卓手机可选模拟 iPhone 或 iPad 避免同端互踢。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkTertiary
                     )
 
                     Button(

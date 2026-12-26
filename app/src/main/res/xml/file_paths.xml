@@ -5,5 +5,6 @@
     <cache-path name="pdf_inverter_exports" path="pdf_inverter_exports/" />
     <cache-path name="aiwen_board_exports" path="aiwen_board_exports/" />
     <cache-path name="aiwen_cloud_downloads" path="aiwen_cloud_downloads/" />
+    <cache-path name="grader_exports" path="grader_exports/" />
     <files-path name="internal_files" path="." />
 </paths>

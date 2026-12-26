@@ -47,17 +47,21 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.jf.checkin.data.model.GraderAuthStatus
 import com.jf.checkin.data.model.GraderHomework
+import com.jf.checkin.data.model.GraderIgnoredHomework
 import com.jf.checkin.data.model.GraderWatcherConfig
 import com.jf.checkin.data.model.GraderWatcherSnapshot
+import com.jf.checkin.data.remote.AiwenClassroomClient
 import com.jf.checkin.ui.theme.Danger
 import com.jf.checkin.ui.theme.Hairline
 import com.jf.checkin.ui.theme.InkOnDark
 import com.jf.checkin.ui.theme.InkPrimary
 import com.jf.checkin.ui.theme.InkSecondary
+import com.jf.checkin.ui.theme.InkTertiary
 import com.jf.checkin.ui.theme.PaperSunken
 import com.jf.checkin.ui.theme.PaperSurface
 import com.jf.checkin.ui.theme.Radii
 import com.jf.checkin.ui.theme.Spacing
+import com.jf.checkin.ui.theme.StatusLeaveReplayInk
 
 @Composable
 internal fun GraderLoginDialog(
@@ -151,25 +155,39 @@ internal fun GraderLoginDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GraderAiwenAuthDialog(
     authStatus: GraderAuthStatus,
     hasLocalCreds: Boolean,
     isSyncing: Boolean,
     onDismiss: () -> Unit,
-    onSyncLocal: () -> Unit,
-    onManualLogin: (String, String) -> Unit,
+    onSyncLocal: (deviceType: String) -> Unit,
+    onManualLogin: (username: String, password: String, deviceType: String) -> Unit,
+    onSwitchDevice: (deviceType: String) -> Unit,
     onLogoutAiwen: () -> Unit
 ) {
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
+    var selectedDevice by remember(authStatus.deviceType) {
+        mutableStateOf(AiwenClassroomClient.profileFor(authStatus.deviceType).id)
+    }
+    val selectedProfile = AiwenClassroomClient.profileFor(selectedDevice)
+    val currentServerDevice = AiwenClassroomClient.profileFor(authStatus.deviceType).id
+    val canSwitchDeviceOnly = (authStatus.loggedIn || authStatus.hasSavedCredentials) && selectedDevice != currentServerDevice
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = PaperSurface,
-        title = { Text("爱问云教师账号", color = InkPrimary) },
+        title = { Text("爱问云教师账号与模拟设备", color = InkPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.Md)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.Md)
+            ) {
                 if (authStatus.loggedIn) {
                     Surface(
                         color = PaperSunken,
@@ -187,7 +205,11 @@ internal fun GraderAiwenAuthDialog(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = InkSecondary
                             )
-                            val display = listOf(authStatus.teacherName, authStatus.username, authStatus.deviceShortLabel)
+                            val display = listOf(
+                                authStatus.teacherName,
+                                authStatus.username,
+                                authStatus.deviceShortLabel.ifBlank { AiwenClassroomClient.profileFor(authStatus.deviceType).shortLabel }
+                            )
                                 .filter { it.isNotBlank() }
                                 .joinToString(" · ")
                             Text(
@@ -197,10 +219,60 @@ internal fun GraderAiwenAuthDialog(
                                 color = InkPrimary
                             )
                             Text(
-                                text = "切换账号会更新服务器当前工作台账号绑定的爱问云登录态。",
+                                text = "切换账号或模拟设备会更新服务器当前工作台账号绑定的爱问云登录态。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = InkSecondary
                             )
+                        }
+                    }
+                }
+
+                // 模拟登录设备选择（避免与日常使用的手机/平板/电脑互踢）
+                Surface(
+                    color = PaperSunken,
+                    shape = RoundedCornerShape(Radii.Control),
+                    border = BorderStroke(1.dp, Hairline)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(Spacing.Md),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.Xs)
+                    ) {
+                        Text(
+                            text = "模拟登录设备",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = InkPrimary
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.Sm),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.Xs)
+                        ) {
+                            AiwenClassroomClient.DEVICE_PROFILES.forEach { prof ->
+                                FilterChip(
+                                    selected = selectedDevice == prof.id,
+                                    onClick = { selectedDevice = prof.id },
+                                    label = { Text(prof.shortLabel, style = MaterialTheme.typography.labelMedium) }
+                                )
+                            }
+                        }
+                        Text(
+                            text = "${selectedProfile.fullLabel} · 平时用安卓手机可选模拟 iPhone 或 iPad 避免互踢。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkSecondary
+                        )
+                        if (canSwitchDeviceOnly) {
+                            OutlinedButton(
+                                onClick = {
+                                    onSwitchDevice(selectedDevice)
+                                    onDismiss()
+                                },
+                                enabled = !isSyncing,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("仅切换为「${selectedProfile.shortLabel}」（免重填密码）", color = InkPrimary)
+                            }
                         }
                     }
                 }
@@ -218,19 +290,19 @@ internal fun GraderAiwenAuthDialog(
                             verticalArrangement = Arrangement.spacedBy(Spacing.Sm)
                         ) {
                             Text(
-                                "本机「爱问云课堂」已保存教师账密，可直接同步到批改服务器。",
+                                "本机「爱问云课堂」已保存教师账密，可按上方所选设备直接同步到批改服务器。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = InkPrimary
                             )
                             OutlinedButton(
                                 onClick = {
-                                    onSyncLocal()
+                                    onSyncLocal(selectedDevice)
                                     onDismiss()
                                 },
                                 enabled = !isSyncing,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("同步本机爱问云账号", color = InkPrimary)
+                                Text("以「${selectedProfile.shortLabel}」同步本机账号", color = InkPrimary)
                             }
                         }
                     }
@@ -261,7 +333,7 @@ internal fun GraderAiwenAuthDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onManualLogin(user, pass)
+                    onManualLogin(user, pass, selectedDevice)
                     onDismiss()
                 },
                 enabled = !isSyncing && user.isNotBlank() && pass.isNotBlank(),
@@ -294,16 +366,25 @@ internal fun GraderAiwenAuthDialog(
 internal fun GraderWatcherDialog(
     snapshot: GraderWatcherSnapshot,
     isUpdating: Boolean,
+    isTestingWebhook: Boolean,
+    isBindingTg: Boolean,
+    isTestingTg: Boolean,
     onDismiss: () -> Unit,
     onRefresh: () -> Unit,
     onSave: (GraderWatcherConfig) -> Unit,
-    onRunNow: (dryRun: Boolean) -> Unit
+    onRunNow: (dryRun: Boolean) -> Unit,
+    onTestWebhook: (String) -> Unit,
+    onBindTg: () -> Unit,
+    onTestTg: () -> Unit,
+    onUnbindTg: () -> Unit
 ) {
     var enabled by remember(snapshot.config) { mutableStateOf(snapshot.config.enabled) }
     var intervalText by remember(snapshot.config) { mutableStateOf(snapshot.config.intervalMinutes.toString()) }
     var lookbackText by remember(snapshot.config) { mutableStateOf(snapshot.config.lookbackDays.toString()) }
     var dryRun by remember(snapshot.config) { mutableStateOf(snapshot.config.dryRun) }
     var lights by remember(snapshot.config) { mutableStateOf(snapshot.config.autoSubmitLights) }
+    var webhookUrl by remember(snapshot.config) { mutableStateOf(snapshot.config.webhookUrl) }
+    val tg = snapshot.tgBinding
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -426,6 +507,90 @@ internal fun GraderWatcherDialog(
                     }
                 }
 
+                // 共享 Telegram Bot 快捷通知绑定区
+                Surface(
+                    color = PaperSunken,
+                    shape = RoundedCornerShape(Radii.Control),
+                    border = BorderStroke(1.dp, Hairline)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(Spacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.Xs)
+                    ) {
+                        Text(
+                            text = "Telegram 快捷通知（每份作业实时推明细）",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = InkPrimary
+                        )
+                        val tgDesc = when {
+                            !tg.botConfigured -> "管理员尚未配置共享 Telegram Bot，可在下方自定义 Webhook 中填写个人 Bot。"
+                            tg.bound -> {
+                                val who = listOf(tg.tgDisplayName, tg.tgUsername.takeIf { it.isNotBlank() }?.let { "@$it" })
+                                    .filterNotNull()
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" ")
+                                "已绑定：${who.ifBlank { tg.chatId }}（${tg.boundAtText.ifBlank { "已生效" }}）"
+                            }
+                            else -> "未绑定。点击下方一键跳转 @${tg.botUsername.ifBlank { "Bot" }} 发送 Start 完成绑定。"
+                        }
+                        Text(
+                            text = tgDesc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (tg.bound) StatusLeaveReplayInk else InkSecondary
+                        )
+                        if (tg.botConfigured) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.Sm)) {
+                                if (!tg.bound) {
+                                    Button(
+                                        onClick = onBindTg,
+                                        enabled = !isBindingTg,
+                                        colors = ButtonDefaults.buttonColors(containerColor = InkPrimary, contentColor = InkOnDark)
+                                    ) {
+                                        Text(if (isBindingTg) "获取中…" else "一键绑定 Telegram", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = onTestTg,
+                                        enabled = !isTestingTg
+                                    ) {
+                                        Text(if (isTestingTg) "测试中…" else "测试 TG 推送", style = MaterialTheme.typography.labelMedium, color = InkPrimary)
+                                    }
+                                    TextButton(
+                                        onClick = onUnbindTg,
+                                        enabled = !isBindingTg
+                                    ) {
+                                        Text("解除绑定", style = MaterialTheme.typography.labelMedium, color = Danger)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 自定义多渠道 Webhook
+                OutlinedTextField(
+                    value = webhookUrl,
+                    onValueChange = { webhookUrl = it },
+                    label = { Text("自定义 Webhook（选填，多行支持多渠道）") },
+                    placeholder = { Text("Server酱 / PushPlus / Telegram Bot / 飞书 / 钉钉") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    OutlinedButton(
+                        onClick = { onTestWebhook(webhookUrl) },
+                        enabled = !isTestingWebhook && webhookUrl.isNotBlank()
+                    ) {
+                        Text(if (isTestingWebhook) "测试中…" else "测试 Webhook 推送", style = MaterialTheme.typography.labelMedium, color = InkPrimary)
+                    }
+                }
+
                 if (snapshot.logs.isNotEmpty()) {
                     Text("最近日志", style = MaterialTheme.typography.labelMedium, color = InkSecondary)
                     Text(
@@ -448,7 +613,8 @@ internal fun GraderWatcherDialog(
                         dryRun = dryRun,
                         intervalMinutes = (intervalText.toIntOrNull() ?: 60).coerceIn(5, 1440),
                         lookbackDays = (lookbackText.toIntOrNull() ?: 14).coerceIn(1, 365),
-                        autoSubmitLights = lights
+                        autoSubmitLights = lights,
+                        webhookUrl = webhookUrl.trim()
                     )
                     onSave(cfg)
                 },
@@ -536,5 +702,109 @@ internal fun GraderBatchConfirmDialog(
         confirmText = "开始批量批改 (${selectedList.size})",
         onDismiss = onDismiss,
         onConfirm = onConfirm
+    )
+}
+
+@Composable
+internal fun GraderIgnoreConfirmDialog(
+    selectedList: List<GraderHomework>,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val msg = buildString {
+        append("将永久忽略以下 ${selectedList.size} 份作业，以后作业列表与自动巡检均不再展示（可随时在底部「已忽略」管理中恢复）：\n\n")
+        selectedList.take(8).forEachIndexed { idx, hw ->
+            append("${idx + 1}. ${hw.groupName.ifBlank { "未命名班级" }} · ${hw.title}\n")
+        }
+        if (selectedList.size > 8) {
+            append("… 等共 ${selectedList.size} 份\n")
+        }
+    }
+    GraderConfirmDialog(
+        title = "确认永久忽略作业",
+        message = msg,
+        confirmText = "永久忽略 (${selectedList.size})",
+        isDanger = true,
+        onDismiss = onDismiss,
+        onConfirm = onConfirm
+    )
+}
+
+@Composable
+internal fun GraderIgnoredHomeworksDialog(
+    items: List<GraderIgnoredHomework>,
+    isLoading: Boolean,
+    onDismiss: () -> Unit,
+    onRestoreOne: (String) -> Unit,
+    onRestoreAll: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PaperSurface,
+        title = { Text("已永久忽略的作业（${items.size}）", color = InkPrimary) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.Sm)
+            ) {
+                Text(
+                    text = "以下作业不会在作业列表和自动巡检中展示。如需重新展示，可在此恢复。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkSecondary
+                )
+                if (isLoading && items.isEmpty()) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = InkPrimary)
+                } else if (items.isEmpty()) {
+                    Text("当前没有被忽略的作业。", style = MaterialTheme.typography.bodySmall, color = InkTertiary)
+                } else {
+                    items.forEach { it ->
+                        Surface(
+                            color = PaperSunken,
+                            shape = RoundedCornerShape(Radii.Control),
+                            border = BorderStroke(1.dp, Hairline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(Spacing.Sm),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = it.title.ifBlank { it.zuoyeId },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = InkPrimary
+                                    )
+                                    Text(
+                                        text = listOf(it.groupName, it.ignoredText).filter { s -> s.isNotBlank() }.joinToString(" · "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = InkTertiary
+                                    )
+                                }
+                                TextButton(onClick = { onRestoreOne(it.zuoyeId) }) {
+                                    Text("恢复", color = InkPrimary, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (items.isNotEmpty()) {
+                OutlinedButton(onClick = onRestoreAll) {
+                    Text("全部恢复", color = InkPrimary)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("关闭", color = InkSecondary) }
+        }
     )
 }

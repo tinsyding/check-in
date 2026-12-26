@@ -260,9 +260,10 @@ class AiwenViewModel(
 
         activeTaskJob = viewModelScope.launch {
             try {
-                val deviceId = vault.getOrCreateDeviceId()
+                val deviceType = vault.deviceType
+                val deviceId = vault.getOrCreateDeviceId(deviceType)
                 val session = withContext(Dispatchers.IO) {
-                    client.login(creds.username, creds.password, deviceId, credVersion)
+                    client.login(creds.username, creds.password, deviceId, credVersion, deviceType)
                 }
                 _state.update { it.copy(authState = AiwenAuthState.Ready(session)) }
                 when (_state.value.activeTab) {

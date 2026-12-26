@@ -1,5 +1,7 @@
 package com.jf.checkin.ui.grader
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
@@ -135,6 +138,8 @@ fun GraderScreen(
     var showAiwenAuthDialog by remember { mutableStateOf(false) }
     var showWatcherDialog by remember { mutableStateOf(false) }
     var showBatchConfirmDialog by remember { mutableStateOf(false) }
+    var showIgnoreConfirmDialog by remember { mutableStateOf(false) }
+    var showIgnoredDialog by remember { mutableStateOf(false) }
     var commitPrompt by remember { mutableStateOf<CommitPromptState?>(null) }
     var lightboxRequest by remember { mutableStateOf<LightboxRequest?>(null) }
 
@@ -156,9 +161,11 @@ fun GraderScreen(
         }
     }
 
-    val inDetail = state.selectedHomework != null
-    BackHandler(enabled = inDetail || state.multiSelectMode) {
+    val inAnalytics = state.showAnalytics
+    val inDetail = !inAnalytics && state.selectedHomework != null
+    BackHandler(enabled = inAnalytics || inDetail || state.multiSelectMode) {
         when {
+            inAnalytics -> viewModel.closeAnalytics()
             inDetail -> viewModel.closeHomeworkDetail()
             state.multiSelectMode -> viewModel.toggleMultiSelectMode()
         }
@@ -187,18 +194,23 @@ fun GraderScreen(
                 TopAppBar(
                     title = {
                         Column(
-                            modifier = Modifier.clickable(enabled = !inDetail && state.isConnected) {
+                            modifier = Modifier.clickable(enabled = !inDetail && !inAnalytics && state.isConnected) {
                                 showAiwenAuthDialog = true
                             }
                         ) {
                             Text(
-                                text = if (inDetail) state.selectedHomework?.title.orEmpty() else "AI 作业批改",
+                                text = when {
+                                    inAnalytics -> "学情与错题分析"
+                                    inDetail -> state.selectedHomework?.title.orEmpty()
+                                    else -> "AI 作业批改"
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = InkPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             val sub = when {
+                                inAnalytics -> "按最新作答统计"
                                 inDetail -> state.selectedHomework?.groupName.orEmpty()
                                 state.isConnected -> {
                                     val who = state.user?.displayName.orEmpty()
@@ -219,12 +231,12 @@ fun GraderScreen(
                                     Text(
                                         text = sub,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (!inDetail && state.isConnected && !state.auth.loggedIn) RedPen else InkSecondary,
+                                        color = if (!inDetail && !inAnalytics && state.isConnected && !state.auth.loggedIn) RedPen else InkSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
-                                    if (!inDetail && state.isConnected) {
+                                    if (!inDetail && !inAnalytics && state.isConnected) {
                                         Icon(
                                             imageVector = Icons.Default.SwapHoriz,
                                             contentDescription = "切换爱问云账号",
@@ -238,13 +250,29 @@ fun GraderScreen(
                     },
                     navigationIcon = {
                         IconButton(onClick = {
-                            if (inDetail) viewModel.closeHomeworkDetail() else onNavigateBack()
+                            when {
+                                inAnalytics -> viewModel.closeAnalytics()
+                                inDetail -> viewModel.closeHomeworkDetail()
+                                else -> onNavigateBack()
+                            }
                         }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = InkPrimary)
                         }
                     },
                     actions = {
-                        if (state.isConnected && !inDetail) {
+                        if (inAnalytics && state.isConnected) {
+                            IconButton(onClick = { viewModel.refreshAnalyticsOverview(forceRefresh = true) }) {
+                                Icon(Icons.Default.Refresh, contentDescription = "同步学情数据", tint = InkSecondary)
+                            }
+                        }
+                        if (state.isConnected && !inDetail && !inAnalytics) {
+                            IconButton(onClick = { viewModel.openAnalytics() }) {
+                                Icon(
+                                    imageVector = Icons.Default.BarChart,
+                                    contentDescription = "学情与错题分析",
+                                    tint = InkSecondary
+                                )
+                            }
                             IconButton(onClick = {
                                 showWatcherDialog = true
                                 viewModel.refreshWatcher()
@@ -271,6 +299,11 @@ fun GraderScreen(
                         }
                         if (inDetail) {
                             IconButton(onClick = {
+                                viewModel.openAnalytics(state.selectedHomework?.zuoyeId)
+                            }) {
+                                Icon(Icons.Default.BarChart, contentDescription = "本班错题分析", tint = InkSecondary)
+                            }
+                            IconButton(onClick = {
                                 state.selectedHomework?.let {
                                     viewModel.loadReview(it.zuoyeId, preserveFilter = true, preserveDirty = false)
                                     viewModel.refreshHomeworks(forceRefresh = true, silent = true)
@@ -293,7 +326,7 @@ fun GraderScreen(
             }
         },
         bottomBar = {
-            if (!inDetail && state.isConnected && state.multiSelectMode) {
+            if (!inDetail && !inAnalytics && state.isConnected && state.multiSelectMode) {
                 BatchSelectionBottomBar(
                     selectedCount = selectedBatchList.size,
                     totalPending = selectedBatchList.sumOf { it.ungraded },
@@ -302,7 +335,8 @@ fun GraderScreen(
                     onSelectAllPending = { viewModel.selectAllVisiblePending(visibleHomeworks) },
                     onClear = { viewModel.clearMultiSelection() },
                     onToggleAutoCommit = { viewModel.toggleAutoCommitEach() },
-                    onStartBatch = { showBatchConfirmDialog = true }
+                    onStartBatch = { showBatchConfirmDialog = true },
+                    onIgnoreSelected = { showIgnoreConfirmDialog = true }
                 )
             }
         }
@@ -321,6 +355,16 @@ fun GraderScreen(
                         errorText = state.homeworksError,
                         onOpenLogin = { showLoginDialog = true },
                         onRetry = { viewModel.bootstrapWorkspace() }
+                    )
+                }
+
+                inAnalytics -> {
+                    GraderAnalyticsView(
+                        state = state,
+                        viewModel = viewModel,
+                        onOpenImagePreview = { pages, startIdx, name ->
+                            lightboxRequest = LightboxRequest(pages, startIdx, name)
+                        }
                     )
                 }
 
@@ -344,6 +388,10 @@ fun GraderScreen(
                         onOpenAiwenAuth = { showAiwenAuthDialog = true },
                         onOpenHomeworkById = { zid ->
                             state.homeworks.find { it.zuoyeId == zid }?.let { viewModel.selectHomework(it) }
+                        },
+                        onOpenIgnored = {
+                            showIgnoredDialog = true
+                            viewModel.loadIgnoredHomeworks()
                         }
                     )
                 }
@@ -372,8 +420,9 @@ fun GraderScreen(
             hasLocalCreds = state.hasLocalAiwenCreds,
             isSyncing = state.isSyncingAiwenAuth,
             onDismiss = { showAiwenAuthDialog = false },
-            onSyncLocal = { viewModel.syncLocalAiwenAccountToServer() },
-            onManualLogin = { u, p -> viewModel.loginAiwenOnServer(u, p) },
+            onSyncLocal = { dev -> viewModel.syncLocalAiwenAccountToServer(dev) },
+            onManualLogin = { u, p, dev -> viewModel.loginAiwenOnServer(u, p, dev) },
+            onSwitchDevice = { dev -> viewModel.switchAiwenDeviceOnServer(dev) },
             onLogoutAiwen = { viewModel.logoutAiwenOnServer() }
         )
     }
@@ -382,10 +431,25 @@ fun GraderScreen(
         GraderWatcherDialog(
             snapshot = state.watcher,
             isUpdating = state.isUpdatingWatcher,
+            isTestingWebhook = state.isTestingWebhook,
+            isBindingTg = state.isBindingTg,
+            isTestingTg = state.isTestingTg,
             onDismiss = { showWatcherDialog = false },
             onRefresh = { viewModel.refreshWatcher() },
             onSave = { cfg -> viewModel.saveWatcherConfig(cfg) },
-            onRunNow = { dry -> viewModel.runWatcherNow(dry) }
+            onRunNow = { dry -> viewModel.runWatcherNow(dry) },
+            onTestWebhook = { url -> viewModel.testWatcherWebhook(url) },
+            onBindTg = {
+                viewModel.startTgDeepLinkBind { url ->
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "未找到可打开 Telegram 链接的应用", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onTestTg = { viewModel.testTgBinding() },
+            onUnbindTg = { viewModel.unbindTg() }
         )
     }
 
@@ -396,6 +460,24 @@ fun GraderScreen(
             autoCommitLights = state.autoCommitLights,
             onDismiss = { showBatchConfirmDialog = false },
             onConfirm = { viewModel.startBatchRun(selectedBatchList) }
+        )
+    }
+
+    if (showIgnoreConfirmDialog && selectedBatchList.isNotEmpty()) {
+        GraderIgnoreConfirmDialog(
+            selectedList = selectedBatchList,
+            onDismiss = { showIgnoreConfirmDialog = false },
+            onConfirm = { viewModel.ignoreHomeworks(selectedBatchList) }
+        )
+    }
+
+    if (showIgnoredDialog) {
+        GraderIgnoredHomeworksDialog(
+            items = state.ignoredHomeworks,
+            isLoading = state.isLoadingIgnored,
+            onDismiss = { showIgnoredDialog = false },
+            onRestoreOne = { zid -> viewModel.restoreIgnoredHomeworks(zuoyeIds = listOf(zid)) },
+            onRestoreAll = { viewModel.restoreIgnoredHomeworks(clearAll = true) }
         )
     }
 
@@ -514,7 +596,8 @@ private fun GraderHomeworkListView(
     visibleHomeworks: List<GraderHomework>,
     viewModel: GraderViewModel,
     onOpenAiwenAuth: () -> Unit,
-    onOpenHomeworkById: (String) -> Unit
+    onOpenHomeworkById: (String) -> Unit,
+    onOpenIgnored: () -> Unit
 ) {
     val grouped = remember(visibleHomeworks, state.groupMode) {
         if (state.groupMode == "task") {
@@ -764,6 +847,34 @@ private fun GraderHomeworkListView(
                 }
             }
         }
+
+        if (state.ignoredCount > 0) {
+            item(key = "ignored-footer-bar") {
+                Surface(
+                    shape = RoundedCornerShape(Radii.Control),
+                    color = PaperSurface,
+                    border = BorderStroke(1.dp, Hairline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.Md, vertical = Spacing.Sm),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "已永久忽略 ${state.ignoredCount} 份作业",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = InkTertiary
+                        )
+                        TextButton(onClick = onOpenIgnored) {
+                            Text("管理", style = MaterialTheme.typography.labelMedium, color = InkPrimary)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -869,7 +980,8 @@ private fun BatchSelectionBottomBar(
     onSelectAllPending: () -> Unit,
     onClear: () -> Unit,
     onToggleAutoCommit: () -> Unit,
-    onStartBatch: () -> Unit
+    onStartBatch: () -> Unit,
+    onIgnoreSelected: () -> Unit
 ) {
     Surface(
         color = PaperSurface,
@@ -915,6 +1027,15 @@ private fun BatchSelectionBottomBar(
                     selected = autoCommitEach,
                     onClick = onToggleAutoCommit
                 )
+                OutlinedButton(
+                    onClick = onIgnoreSelected,
+                    enabled = selectedCount > 0 && !isBusy,
+                    border = BorderStroke(1.dp, Danger.copy(alpha = 0.45f)),
+                    contentPadding = PaddingValues(horizontal = Spacing.Md, vertical = 0.dp),
+                    modifier = Modifier.height(Sizes.ControlHeight)
+                ) {
+                    Text("忽略", color = Danger, style = MaterialTheme.typography.labelMedium)
+                }
                 Button(
                     onClick = onStartBatch,
                     enabled = selectedCount > 0 && !isBusy,
@@ -923,7 +1044,11 @@ private fun BatchSelectionBottomBar(
                         .weight(1f)
                         .height(Sizes.ControlHeight)
                 ) {
-                    Text(if (autoCommitEach) "批量批改并提交 ($selectedCount)" else "开始批量批改 ($selectedCount)")
+                    Text(
+                        if (autoCommitEach) "批量批改并提交 ($selectedCount)" else "批量批改 ($selectedCount)",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

@@ -24,6 +24,8 @@ data class GraderAuthStatus(
     val teacherName: String = "",
     val orgName: String = "",
     val source: String = "",
+    val deviceType: String = "android",
+    val deviceLabel: String = "",
     val deviceShortLabel: String = "",
     val message: String = "",
     val hasSavedCredentials: Boolean = false
@@ -63,6 +65,23 @@ data class GraderWatcherConfig(
     val dryRun: Boolean = false
 )
 
+data class GraderTgBinding(
+    val bound: Boolean = false,
+    val chatId: String = "",
+    val tgUsername: String = "",
+    val tgDisplayName: String = "",
+    val boundAtText: String = "",
+    val botConfigured: Boolean = false,
+    val botUsername: String = ""
+)
+
+data class GraderTgBindLink(
+    val botUsername: String = "",
+    val code: String = "",
+    val url: String = "",
+    val expiresIn: Int = 600
+)
+
 data class GraderWatcherSnapshot(
     val running: Boolean = false,
     val lastStatus: String = "",
@@ -70,7 +89,20 @@ data class GraderWatcherSnapshot(
     val lastFinishText: String = "",
     val nextRunText: String = "",
     val logs: List<String> = emptyList(),
-    val config: GraderWatcherConfig = GraderWatcherConfig()
+    val config: GraderWatcherConfig = GraderWatcherConfig(),
+    val tgBinding: GraderTgBinding = GraderTgBinding()
+)
+
+data class GraderIgnoredHomework(
+    val zuoyeId: String,
+    val title: String = "",
+    val groupName: String = "",
+    val ignoredText: String = ""
+)
+
+data class GraderHomeworksResult(
+    val items: List<GraderHomework> = emptyList(),
+    val ignoredCount: Int = 0
 )
 
 data class GraderInitInfo(
@@ -228,3 +260,221 @@ data class GraderCardEdit(
         }
     }
 }
+
+// ---------------------------------------------------------------- 学情与班级错题分析模型
+
+data class GraderAnalyticsHomeworkEntry(
+    val zuoyeId: String,
+    val title: String,
+    val groupName: String,
+    val gradedCount: Int = 0,
+    val totalStudents: Int = 0,
+    val avgScore: Double? = null
+)
+
+data class GraderAnalyticsClassEntry(
+    val groupName: String,
+    val homeworkCount: Int = 0
+)
+
+data class GraderAnalyticsStudentEntry(
+    val studentId: String,
+    val studentName: String,
+    val groupName: String = "",
+    val hwCount: Int = 0,
+    val avgScore: Double? = null,
+    val totalWrong: Int = 0
+)
+
+data class GraderAnalyticsOverview(
+    val homeworks: List<GraderAnalyticsHomeworkEntry> = emptyList(),
+    val classes: List<GraderAnalyticsClassEntry> = emptyList(),
+    val students: List<GraderAnalyticsStudentEntry> = emptyList(),
+    val isAdmin: Boolean = false,
+    val models: List<String> = emptyList(),
+    val defaultModel: String = ""
+)
+
+data class GraderAiDifficulty(
+    val qid: String,
+    val title: String = "",
+    val lossRate: String = "",
+    val commonMistakes: String = "",
+    val rootCauses: String = "",
+    val teachingTip: String = ""
+)
+
+data class GraderAiStudentTier(
+    val label: String,
+    val students: List<String> = emptyList(),
+    val focus: String = "",
+    val action: String = ""
+)
+
+data class GraderAiReport(
+    val updatedText: String = "",
+    val model: String = "",
+    val stale: Boolean = false,
+    val overview: String = "",
+    val keyDifficulties: List<GraderAiDifficulty> = emptyList(),
+    val mustExplain: String = "",
+    val briefMention: String = "",
+    val pacingTip: String = "",
+    val studentTiers: List<GraderAiStudentTier> = emptyList()
+) {
+    val hasContent: Boolean
+        get() = overview.isNotBlank() || keyDifficulties.isNotEmpty() || mustExplain.isNotBlank() || studentTiers.isNotEmpty()
+}
+
+data class GraderAnalyticsCommonWrong(
+    val answer: String,
+    val count: Int
+)
+
+data class GraderAnalyticsQuestionStudent(
+    val studentId: String,
+    val studentName: String,
+    val verdict: String,
+    val studentAnswer: String = "",
+    val note: String = "",
+    val previewUrl: String = ""
+)
+
+data class GraderAnalyticsQuestionStat(
+    val qid: String,
+    val weightedLossRate: Double = 0.0,
+    val errorRate: Double = 0.0,
+    val halfRate: Double = 0.0,
+    val wrongCount: Int = 0,
+    val missingCount: Int = 0,
+    val halfCount: Int = 0,
+    val correctCount: Int = 0,
+    val attempted: Int = 0,
+    val standardAnswer: String = "",
+    val keySteps: String = "",
+    val commonWrongAnswers: List<GraderAnalyticsCommonWrong> = emptyList(),
+    val wrongStudents: List<GraderAnalyticsQuestionStudent> = emptyList(),
+    val halfStudents: List<GraderAnalyticsQuestionStudent> = emptyList(),
+    val missingStudents: List<GraderAnalyticsQuestionStudent> = emptyList()
+)
+
+data class GraderAnalyticsStudentRow(
+    val studentId: String,
+    val studentName: String,
+    val score: Int? = null,
+    val committed: Boolean = false,
+    val isRevision: Boolean = false,
+    val needsRevision: Boolean = false,
+    val wrongQids: List<String> = emptyList(),
+    val halfQids: List<String> = emptyList(),
+    val previewUrl: String = ""
+)
+
+data class GraderAnalyticsHomework(
+    val zuoyeId: String,
+    val title: String,
+    val groupName: String,
+    val gradedCount: Int = 0,
+    val totalStudents: Int = 0,
+    val coveragePct: Double = 0.0,
+    val committedCount: Int = 0,
+    val draftCount: Int = 0,
+    val avgScore: Double? = null,
+    val maxScore: Int? = null,
+    val minScore: Int? = null,
+    val needsRevisionCount: Int = 0,
+    val unsubmittedCount: Int = 0,
+    val questionCount: Int = 0,
+    val greenCount: Int = 0,
+    val yellowCount: Int = 0,
+    val redCount: Int = 0,
+    val scoreDist: Map<String, Int> = emptyMap(),
+    val questions: List<GraderAnalyticsQuestionStat> = emptyList(),
+    val students: List<GraderAnalyticsStudentRow> = emptyList(),
+    val unsubmittedNames: List<String> = emptyList(),
+    val aiReport: GraderAiReport? = null
+)
+
+data class GraderAnalyticsHardQuestion(
+    val zuoyeId: String,
+    val hwTitle: String,
+    val qid: String,
+    val weightedLossRate: Double = 0.0,
+    val errorCount: Int = 0,
+    val halfCount: Int = 0,
+    val attempted: Int = 0,
+    val commonWrongAnswers: List<GraderAnalyticsCommonWrong> = emptyList()
+)
+
+data class GraderAnalyticsTrendRow(
+    val zuoyeId: String,
+    val title: String,
+    val groupName: String,
+    val gradedCount: Int = 0,
+    val totalStudents: Int = 0,
+    val avgScore: Double? = null,
+    val topWrongQid: String = "",
+    val topLossRate: Double = 0.0,
+    val updatedText: String = ""
+)
+
+data class GraderAnalyticsStudentRank(
+    val studentId: String,
+    val studentName: String,
+    val hwCount: Int = 0,
+    val avgScore: Double? = null,
+    val wrongTotal: Int = 0,
+    val halfTotal: Int = 0,
+    val needsRevisionCount: Int = 0
+)
+
+data class GraderAnalyticsClass(
+    val groupName: String,
+    val homeworkCount: Int = 0,
+    val studentCount: Int = 0,
+    val submissionCount: Int = 0,
+    val overallAvgScore: Double? = null,
+    val topHardQuestions: List<GraderAnalyticsHardQuestion> = emptyList(),
+    val homeworkTrend: List<GraderAnalyticsTrendRow> = emptyList(),
+    val studentRanking: List<GraderAnalyticsStudentRank> = emptyList(),
+    val aiReport: GraderAiReport? = null
+)
+
+data class GraderAnalyticsStudentMistake(
+    val zuoyeId: String,
+    val hwTitle: String,
+    val qid: String,
+    val verdict: String,
+    val studentAnswer: String = "",
+    val note: String = "",
+    val standardAnswer: String = "",
+    val keySteps: String = "",
+    val gradedText: String = "",
+    val previewUrl: String = ""
+)
+
+data class GraderAnalyticsStudentHistory(
+    val zuoyeId: String,
+    val title: String,
+    val score: Int? = null,
+    val correctNum: Int = 0,
+    val halfNum: Int = 0,
+    val wrongNum: Int = 0,
+    val needsRevision: Boolean = false,
+    val gradedText: String = "",
+    val previewUrl: String = ""
+)
+
+data class GraderAnalyticsStudent(
+    val studentId: String,
+    val studentName: String,
+    val groupName: String = "",
+    val homeworkCount: Int = 0,
+    val avgScore: Double? = null,
+    val maxScore: Int? = null,
+    val minScore: Int? = null,
+    val unresolvedWrongCount: Int = 0,
+    val unresolvedHalfCount: Int = 0,
+    val mistakes: List<GraderAnalyticsStudentMistake> = emptyList(),
+    val history: List<GraderAnalyticsStudentHistory> = emptyList()
+)

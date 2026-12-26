@@ -36,4 +36,38 @@ class GraderModelsTest {
         assertFalse(failed.isCommitted)
         assertFalse(pending.isCommitted)
     }
+
+    @Test
+    fun aiReport_hasContent_checksAnyPopulatedSection() {
+        val empty = GraderAiReport()
+        val withOverview = GraderAiReport(overview = "整体掌握良好")
+        val withDiff = GraderAiReport(keyDifficulties = listOf(GraderAiDifficulty(qid = "3", rootCauses = "符号错误")))
+
+        assertFalse(empty.hasContent)
+        assertTrue(withOverview.hasContent)
+        assertTrue(withDiff.hasContent)
+    }
+
+    @Test
+    fun watcherSnapshot_defaultsIncludeUnboundTgBinding() {
+        val snap = GraderWatcherSnapshot()
+        assertFalse(snap.tgBinding.bound)
+        assertFalse(snap.tgBinding.botConfigured)
+        assertEquals(60, snap.config.intervalMinutes)
+    }
+
+    @Test
+    fun deviceProfiles_normalizeAndLookupAllSupportedTerminals() {
+        assertEquals("android", com.jf.checkin.data.repository.AiwenCredentialVault.normalizeDeviceType(null))
+        assertEquals("android", com.jf.checkin.data.repository.AiwenCredentialVault.normalizeDeviceType("unknown"))
+        assertEquals("ios", com.jf.checkin.data.repository.AiwenCredentialVault.normalizeDeviceType("IOS"))
+        assertEquals("ipad", com.jf.checkin.data.repository.AiwenCredentialVault.normalizeDeviceType("ipad"))
+        assertEquals("pc", com.jf.checkin.data.repository.AiwenCredentialVault.normalizeDeviceType(" pc "))
+
+        val ios = com.jf.checkin.data.remote.AiwenClassroomClient.profileFor("ios")
+        assertEquals("ios", ios.headerDevice)
+        assertEquals("模拟 iPhone", ios.shortLabel)
+        val fallback = com.jf.checkin.data.remote.AiwenClassroomClient.profileFor("invalid")
+        assertEquals("android", fallback.id)
+    }
 }

@@ -43,7 +43,16 @@ class AiwenCredentialVault(context: Context) {
         private const val KEY_ENCRYPTED = "encrypted"
         private const val KEY_IV = "iv"
         private const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_DEVICE_TYPE = "device_type"
         private const val KEY_VERSION = "credentials_version"
+
+        const val DEFAULT_DEVICE_TYPE = "android"
+        val VALID_DEVICE_TYPES = listOf("android", "ios", "ipad", "pc")
+
+        fun normalizeDeviceType(raw: String?): String {
+            val v = raw?.trim()?.lowercase().orEmpty()
+            return if (v in VALID_DEVICE_TYPES) v else DEFAULT_DEVICE_TYPE
+        }
     }
 
     private fun getOrCreateKey(create: Boolean): SecretKey? {
@@ -70,11 +79,26 @@ class AiwenCredentialVault(context: Context) {
     val credentialsVersion: Long
         get() = prefs.getLong(KEY_VERSION, 0L)
 
-    fun getOrCreateDeviceId(): String {
-        val existing = prefs.getString(KEY_DEVICE_ID, null)
+    var deviceType: String
+        get() = normalizeDeviceType(prefs.getString(KEY_DEVICE_TYPE, DEFAULT_DEVICE_TYPE))
+        set(value) {
+            val norm = normalizeDeviceType(value)
+            val prev = deviceType
+            if (norm == prev) return
+            val nextVersion = prefs.getLong(KEY_VERSION, 0L) + 1L
+            prefs.edit()
+                .putString(KEY_DEVICE_TYPE, norm)
+                .putLong(KEY_VERSION, nextVersion)
+                .apply()
+        }
+
+    fun getOrCreateDeviceId(type: String = deviceType): String {
+        val norm = normalizeDeviceType(type)
+        val key = if (norm == DEFAULT_DEVICE_TYPE) KEY_DEVICE_ID else "${KEY_DEVICE_ID}_$norm"
+        val existing = prefs.getString(key, null)
         if (!existing.isNullOrBlank()) return existing
-        val created = "android-${UUID.randomUUID()}"
-        prefs.edit().putString(KEY_DEVICE_ID, created).apply()
+        val created = "$norm-${UUID.randomUUID()}"
+        prefs.edit().putString(key, created).apply()
         return created
     }
 
